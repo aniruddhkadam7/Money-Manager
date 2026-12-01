@@ -42,7 +42,13 @@ function useDailyCloses(symbols: string[], from: string | null, today: string): 
         if (!alive) return;
         setState({ key, closes: d.closes ?? {} });
         try {
-          window.localStorage.setItem(storeKey, JSON.stringify(d.closes ?? {}));
+          // Only today's are kept: older days' copies would pile up in the browser's limited storage.
+          const ls = window.localStorage;
+          for (let i = ls.length - 1; i >= 0; i--) {
+            const k = ls.key(i);
+            if (k?.startsWith("stock-history:") && !k.startsWith(`stock-history:${today}:`)) ls.removeItem(k);
+          }
+          ls.setItem(storeKey, JSON.stringify(d.closes ?? {}));
         } catch {
           /* not kept */
         }

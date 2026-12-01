@@ -172,6 +172,30 @@ describe("cloud sync", () => {
     expect(b.storage.getItem(BOOK)).toBeNull();
   });
 
+  it("loads everything even when the browser's storage is nearly full, by dropping what can be rebuilt", async () => {
+    const cloud = new MemoryCloud();
+    cloud.rows.set(BOOK, { key: BOOK, value: "x".repeat(600), version: 3 });
+    // A browser with room for 1,000 characters, mostly taken by an old copy kept aside and cached prices.
+    class SmallStorage extends MemoryStorage {
+      setItem(k: string, v: string) {
+        let used = 0;
+        for (let i = 0; i < this.length; i++) {
+          const key = this.key(i)!;
+          if (key !== k) used += key.length + (this.getItem(key) ?? "").length;
+        }
+        if (used + k.length + v.length > 1000) throw new DOMException("full", "QuotaExceededError");
+        super.setItem(k, v);
+      }
+    }
+    const storage = new SmallStorage();
+    storage.setItem(`${REPLACED_PREFIX}${BOOK}`, "o".repeat(400));
+    storage.setItem("stock-history:2026-11-01:ITC.NS|2025-10-01", "p".repeat(300));
+    const d = device(cloud, storage);
+    expect(await d.sync.start()).toBe(true);
+    expect(storage.getItem(BOOK)).toBe("x".repeat(600));
+    expect(storage.getItem("stock-history:2026-11-01:ITC.NS|2025-10-01")).toBeNull();
+  });
+
   it("opens on this device's copy when the cloud can't be reached", async () => {
     const cloud = new MemoryCloud();
     const storage = new MemoryStorage();

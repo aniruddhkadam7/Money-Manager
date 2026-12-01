@@ -83,19 +83,45 @@ export function createSync({ storage, table, onExternalChange }: SyncDeps) {
   const readVersions = () => readJson<Record<string, number>>(VERSIONS_KEY, {});
   const writeVersions = (v: Record<string, number>) => storage.setItem(VERSIONS_KEY, JSON.stringify(v));
 
-  /** Puts the cloud's value in place of this device's, first keeping a different local value aside. */
+  /**
+   * Makes room in this browser's storage (about 5 MB per site) by dropping what can be rebuilt: copies kept aside
+   * from earlier conflicts, and cached share prices and sectors. Your data itself is never touched.
+   */
+  const freeSpace = () => {
+    const drop: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k && (k.startsWith(REPLACED_PREFIX) || k.startsWith("stock-history:") || k === "stock-sectors")) drop.push(k);
+    }
+    for (const k of drop) storage.removeItem(k);
+    return drop.length > 0;
+  };
+  /** Writes a value, making room once if the browser's storage is full. */
+  const store = (key: string, value: string) => {
+    try {
+      storage.setItem(key, value);
+    } catch (err) {
+      if (!freeSpace()) throw err;
+      storage.setItem(key, value);
+    }
+  };
+
+  /**
+   * Puts the cloud's value in place of this device's, keeping a different local value aside when there's room.
+   * The cloud's value goes in first, so a copy kept aside can never use up the space your data needs.
+   */
   const replaceLocal = (key: string, value: string | null) => {
     const local = storage.getItem(key);
     if (local === value) return;
-    if (local !== null) {
+    if (value === null) storage.removeItem(key);
+    else store(key, value);
+    if (local !== null && local.length < 200_000) {
       try {
         storage.setItem(`${REPLACED_PREFIX}${key}`, local);
       } catch {
-        // Storage full: the cloud copy still wins.
+        // No room for the old copy: the cloud copy still wins.
       }
     }
-    if (value === null) storage.removeItem(key);
-    else storage.setItem(key, value);
   };
 
   const markPending = (key: string) => {
