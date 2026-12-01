@@ -17,6 +17,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { InvestmentSection } from "../dashboard/investment-section";
 import { useFinance } from "../finance-provider";
 import { useBalances } from "../statements/use-statement-checks";
+import { StockLogo } from "./stock-logo";
+import { stockHref } from "./stock-view";
+import Link from "next/link";
 
 /** Calm, distinct colours for the allocation bar (the rest grey). */
 const SLICES = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#65a30d", "#dc2626"];
@@ -92,10 +95,10 @@ export function PortfolioOverview({
 
   return (
     <div className="grid grid-cols-1 gap-4 sm:gap-5 [&>*]:min-w-0" data-testid="portfolio-overview">
-      {/* What it's all worth. */}
-      <section className="rounded-3xl border glass p-4 sm:p-5">
-        <p className="text-xs uppercase tracking-wide text-muted-foreground">Portfolio value</p>
-        <p className="text-3xl font-semibold tabular-nums">{formatPrice(value + othersValue)}</p>
+      {/* Your shares (and other investments): what they're worth, and what selling has booked. */}
+      <section className="rounded-3xl border glass p-4 sm:p-6">
+        <h2 className="text-base font-semibold">Your investments</h2>
+        <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">{formatPrice(value + othersValue)}</p>
         <p className="mt-0.5 text-sm tabular-nums">
           <span className={tone(unrealized)}>
             {signed(unrealized)} {pct(unrealized, invested)}
@@ -111,7 +114,7 @@ export function PortfolioOverview({
             </>
           )}
         </p>
-        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t pt-3 sm:grid-cols-4 sm:pt-4">
           <Figure label="Invested" value={formatPrice(invested)} hint={`${rows.length} ${rows.length === 1 ? "stock" : "stocks"}`} />
           <Figure label="Current value" value={formatPrice(value)} hint="shares, at market price" />
           <Figure label="Booked this month" value={signed(month.netMinor)} toneMinor={month.netMinor} hint={`after charges · ${month.orders} ${month.orders === 1 ? "order" : "orders"}`} />
@@ -212,7 +215,7 @@ function Weightage({ rows, value, onOpenHoldings }: { rows: Row[]; value: number
   const slices: Slice[] = groups.map((g, i) => ({ id: g.id, label: g.label, amount: Math.max(0, g.value), color: SLICES[i] ?? "#94a3b8" }));
 
   return (
-    <section className="rounded-3xl border glass p-4 sm:p-5" data-testid="weightage">
+    <section className="rounded-3xl border glass p-4 sm:p-6" data-testid="weightage">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-base font-semibold">Weightage</h2>
         <button type="button" onClick={onOpenHoldings} className="text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-400">
@@ -283,7 +286,7 @@ function UpDown({ rows }: { rows: Row[] }) {
   const worth = rows.reduce((t, r) => t + r.value, 0);
 
   return (
-    <section className="rounded-3xl border glass p-4 sm:p-5" data-testid="up-down">
+    <section className="rounded-3xl border glass p-4 sm:p-6" data-testid="up-down">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="text-base font-semibold">Invested vs now</h2>
         <span className="flex items-center gap-3 text-sm tabular-nums">
@@ -298,7 +301,6 @@ function UpDown({ rows }: { rows: Row[] }) {
 
       <ul className="divide-y">
         {byMove.map((r) => {
-          const isUp = r.pnl >= 0;
           const sale = saleOf(r, rates);
           const shown = open === r.p.holding.id;
           return (
@@ -309,9 +311,7 @@ function UpDown({ rows }: { rows: Row[] }) {
                 aria-expanded={shown}
                 className="flex w-full items-center gap-2.5 py-2.5 text-left"
               >
-                <span className={cn("grid size-7 shrink-0 place-items-center rounded-full", isUp ? "bg-emerald-500/15 text-emerald-600" : "bg-rose-500/15 text-rose-600")}>
-                  {isUp ? <ArrowUpRight className="size-4" /> : <ArrowDownRight className="size-4" />}
-                </span>
+                <StockLogo symbol={r.p.symbol} size="sm" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{r.p.symbol}</span>
                   <span className="block truncate text-xs tabular-nums text-muted-foreground">
@@ -337,6 +337,9 @@ function UpDown({ rows }: { rows: Row[] }) {
                     <span className="block text-muted-foreground">After charges</span>
                     <span className={cn("font-semibold", tone(sale.net))}>{signed(sale.net)}</span>
                   </span>
+                  <Link href={stockHref(r.p.symbol)} className="col-span-3 border-t pt-2 text-center text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-400">
+                    Every order and the full history
+                  </Link>
                 </div>
               )}
             </li>

@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Check, ChevronDown, Loader2, Plus, RefreshCw } from "lucide-react";
+import { Check, Loader2, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { authFetch } from "@/lib/cloud/client";
 import { appStorage } from "@/lib/cloud/sync";
 import { recordKotakFunds, recordKotakPositions, useKotakPositions } from "@/lib/brokers/kotak-store";
+import { IMPORTED_KEY, INBOX_KEY, parseImported, parseInbox } from "@/lib/brokers/kotak-inbox";
 import type { KotakHolding, KotakPosition, KotakSync, KotakTrade } from "@/lib/brokers/kotak-neo";
 import { formatPrice } from "@/lib/finance/describe";
 import type { TradeEvent } from "@/lib/finance/types";
@@ -18,6 +19,7 @@ import { useFinance } from "../finance-provider";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import { SIDE_TONE } from "./trade-form";
 import { useLtp } from "./use-ltp";
+import { StockLogo } from "./stock-logo";
 import { refreshTradingDay } from "@/lib/stocks/trading-day";
 
 /** A trade from Kotak, and whether it's already in your entries (by Kotak's reference, or the same order typed in). */
@@ -120,6 +122,94 @@ function matchTrades(book: ReturnType<typeof useFinance>["book"], kotak: KotakTr
     if (match) used.add(match.id);
     return { ...t, already: !!match };
   });
+}
+
+/**
+ * Adds Kotak trades to your entries as orders (oldest first), with Kotak's charges, settling in `accountId`, and
+ * marks each as added so deleting one later doesn't bring it back.
+ */
+function addKotakTrades(f: ReturnType<typeof useFinance>, trades: KotakTrade[], accountId: string, rates: ReturnType<typeof useKotakRates>): { count: number; error: string | null } {
+  let count = 0;
+  let error: string | null = null;
+  const dpCharged = new Set<string>();
+  const imported = parseImported(readLocal(IMPORTED_KEY));
+  for (const t of [...trades].sort((a, b) => (a.date + (a.time ?? "")).localeCompare(b.date + (b.time ?? "")))) {
+    const holdingId = f.resolveInvestment(t.symbol, t.product);
+    if (!holdingId) continue;
+    const valueMinor = t.quantity * t.priceMinor;
+    // DP is charged once per stock per day on delivery sells.
+    const dayKey = `${holdingId}|${t.date}`;
+    const dpAlreadyCharged = dpCharged.has(dayKey) || f.book.events.some((e) => e.type === "trade" && e.holdingId === holdingId && e.side === "sell" && e.date === t.date);
+    if (t.side === "sell") dpCharged.add(dayKey);
+    const charges = brokerCharges({ product: t.product, side: t.side, valueMinor, exchange: t.exchange, dpAlreadyCharged }, rates);
+    const r = f.addEvent({
+      type: "trade",
+      date: t.date,
+      ...(t.time ? { time: t.time } : {}),
+      holdingId,
+      side: t.side,
+      quantity: t.quantity,
+      priceMinor: t.priceMinor,
+      chargesMinor: charges.total,
+      accountId,
+      exchange: t.exchange,
+      brokerRef: t.ref,
+      note: "From Kotak Neo",
+    });
+    if (r.ok) {
+      count++;
+      imported.add(t.ref);
+    } else error ??= r.issues[0]?.message ?? `Couldn't add the ${t.symbol} order.`;
+  }
+  if (count) appStorage.setItem(IMPORTED_KEY, JSON.stringify([...imported].slice(-2000)));
+  return { count, error };
+}
+
+/** The money account Kotak trades settle in: the one you chose, else the "Kotak Neo" account. */
+function settleAccount(book: ReturnType<typeof useFinance>["book"]): string | null {
+  const chosen = readLocal(ACCOUNT_KEY);
+  if (chosen && book.accounts.some((a) => a.id === chosen)) return chosen;
+  return book.accounts.find((a) => a.type === "bank" && a.name.trim().toLowerCase() === "kotak neo")?.id ?? null;
+}
+
+/**
+ * Records every Kotak trade in your entries by itself: today's (from the sync while the app is open) and any the
+ * server saved after the market closed (the inbox), so buys, sells, what went in and came back are all remembered
+ * without tapping anything. Each Kotak trade is added once, ever. Renders nothing.
+ */
+export function KotakAutoRecord() {
+  const f = useFinance();
+  const kotak = useKotakPositions();
+  const rates = useKotakRates();
+  const inboxRaw = useSyncExternalStore(
+    (l) => {
+      window.addEventListener("storage", l);
+      return () => window.removeEventListener("storage", l);
+    },
+    () => readLocal(INBOX_KEY),
+    () => "",
+  );
+  const ready = f.status === "ready";
+  const pending = useMemo(() => {
+    if (!ready) return [];
+    const all = new Map<string, KotakTrade>();
+    for (const t of parseInbox(inboxRaw || null).trades) all.set(t.ref, t);
+    for (const t of kotak?.trades ?? []) all.set(t.ref, t);
+    if (!all.size) return [];
+    const imported = parseImported(readLocal(IMPORTED_KEY));
+    return matchTrades(f.book, [...all.values()]).filter((t) => !t.already && !imported.has(t.ref));
+  }, [ready, inboxRaw, kotak, f.book]);
+  const key = pending.map((t) => t.ref).join(",");
+  const fRef = useRef(f);
+  fRef.current = f;
+  useEffect(() => {
+    if (!key) return;
+    const accountId = settleAccount(fRef.current.book);
+    if (!accountId) return;
+    addKotakTrades(fRef.current, pending, accountId, rates);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return null;
 }
 
 /**
@@ -263,35 +353,9 @@ function KotakSyncDialog({ onClose }: { onClose: () => void }) {
 
   const addAll = () => {
     setError(null);
-    let count = 0;
-    const dpCharged = new Set<string>();
-    for (const t of [...fresh].sort((a, b) => (a.date + (a.time ?? "")).localeCompare(b.date + (b.time ?? "")))) {
-      const holdingId = f.resolveInvestment(t.symbol, t.product);
-      if (!holdingId) continue;
-      const valueMinor = t.quantity * t.priceMinor;
-      // DP is charged once per stock per day on delivery sells.
-      const dayKey = `${holdingId}|${t.date}`;
-      const dpAlreadyCharged = dpCharged.has(dayKey) || f.book.events.some((e) => e.type === "trade" && e.holdingId === holdingId && e.side === "sell" && e.date === t.date);
-      if (t.side === "sell") dpCharged.add(dayKey);
-      const charges = brokerCharges({ product: t.product, side: t.side, valueMinor, exchange: t.exchange, dpAlreadyCharged }, rates);
-      const r = f.addEvent({
-        type: "trade",
-        date: t.date,
-        ...(t.time ? { time: t.time } : {}),
-        holdingId,
-        side: t.side,
-        quantity: t.quantity,
-        priceMinor: t.priceMinor,
-        chargesMinor: charges.total,
-        accountId,
-        exchange: t.exchange,
-        brokerRef: t.ref,
-        note: "From Kotak Neo",
-      });
-      if (r.ok) count++;
-      else setError(r.issues[0]?.message ?? `Couldn't add the ${t.symbol} order.`);
-    }
-    setAdded(count);
+    const r = addKotakTrades(f, fresh, accountId, rates);
+    if (r.error) setError(r.error);
+    setAdded(r.count);
   };
 
   // Your delivery holdings in the app, by stock, to compare with Kotak's.
@@ -408,7 +472,8 @@ function KotakSyncDialog({ onClose }: { onClose: () => void }) {
                 <ul className="divide-y">
                   {rows.map((t) => (
                     <li key={t.ref} className={cn("flex items-center justify-between gap-3 py-2", t.already && "opacity-50")}>
-                      <span className="min-w-0">
+                      <StockLogo symbol={t.symbol} size="sm" />
+                      <span className="min-w-0 flex-1">
                         <span className="block text-sm font-medium">
                           <span className={cn("mr-1.5 rounded px-1.5 py-px text-[10px] font-semibold uppercase", SIDE_TONE[t.side].solid)}>{t.side}</span>
                           {t.symbol}
@@ -461,7 +526,8 @@ function Holdings({ holdings, yours }: { holdings: KotakHolding[]; yours: Map<st
           const mine = yours.get(h.symbol) ?? 0;
           return (
             <li key={h.symbol} className="flex items-center justify-between gap-3 py-2">
-              <span className="min-w-0">
+              <StockLogo symbol={h.symbol} size="sm" />
+              <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">{h.symbol}</span>
                 <span className={cn("block text-xs", mine === h.quantity ? "text-muted-foreground" : "text-amber-600")}>
                   {h.quantity} at {formatPrice(h.avgPriceMinor)} avg
@@ -491,7 +557,8 @@ export function KotakPositionsList({ positions, total = true }: { positions: Kot
   if (positions.length === 0) return <p className="text-sm text-muted-foreground">No positions today.</p>;
   const row = (p: KotakPosition) => (
     <li key={`${p.symbol}-${p.market}-${p.product}`} className="flex items-center justify-between gap-3 py-2">
-      <span className="min-w-0">
+      <StockLogo symbol={p.symbol} size="sm" />
+      <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{p.symbol}</span>
         <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {p.product} · {p.market}
@@ -544,12 +611,12 @@ function ago(at: string, now: number): string {
  * The top of the Invest page: your Kotak Neo account at a glance. Funds, margin, today's booked P&L and holdings,
  * when it was last updated (it refreshes by itself), new trades not yet in your entries, and today's positions.
  */
-export function KotakCard() {
+/** Your Kotak Neo account, as the Invest page's summary. `today` is today's P&L from your entries (booked + open). */
+export function KotakCard({ today }: { today?: { minor: number; orders: number } }) {
   const f = useFinance();
   const rec = useKotakPositions();
   const refreshing = useRefreshing();
   const [dialog, setDialog] = useState(false);
-  const [showPositions, setShowPositions] = useState(true);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
@@ -559,14 +626,12 @@ export function KotakCard() {
   const todays = rec && rec.date === f.today ? rec : null;
   const fresh = useMemo(() => (todays?.trades ? matchTrades(f.book, todays.trades).filter((t) => !t.already) : []), [todays, f.book]);
   const booked = todays ? todays.positions.reduce((t, p) => t + p.realizedMinor, 0) : 0;
-  const holdingsValue = todays?.holdings?.reduce((t, h) => t + h.valueMinor, 0) ?? 0;
-  const openCount = todays ? todays.positions.filter((p) => p.netQty !== 0).length : 0;
 
   // What's invested: shares held (today's open buys, and holdings from before), each at its buy price and now.
   const invested = useMemo(() => {
     const out: { symbol: string; qty: number; costMinor: number }[] = [];
     for (const p of todays?.positions ?? []) if (p.netQty > 0 && (p.market === "NSE" || p.market === "BSE")) out.push({ symbol: p.symbol, qty: p.netQty, costMinor: p.buyAvgMinor * p.netQty });
-    for (const h of todays?.holdings ?? []) if (!out.some((o) => o.symbol === h.symbol)) out.push({ symbol: h.symbol, qty: h.quantity, costMinor: h.avgPriceMinor * h.quantity });
+    for (const h of todays?.holdings ?? []) if (!out.some((o) => o.symbol === h.symbol)) out.push({ symbol: h.symbol, qty: h.quantity, costMinor: h.costMinor ?? h.avgPriceMinor * h.quantity });
     return out;
   }, [todays]);
   const { ltp } = useLtp(invested.map((i) => i.symbol), 60_000);
@@ -574,14 +639,9 @@ export function KotakCard() {
   const costMinor = invested.reduce((t, i) => t + i.costMinor, 0);
   const nowMinor = invested.reduce((t, i) => t + (ltp(i.symbol) ?? closeOf(i.symbol) ?? i.costMinor / i.qty) * i.qty, 0);
   const cashMinor = todays?.funds?.availableMinor ?? 0;
-  // Money you put in: transfers into the Kotak Neo account less what came back out; else cash left plus invested.
-  const addedMinor = useMemo(() => {
-    const id = f.book.accounts.find((a) => a.type === "bank" && /^kotak neo$/i.test(a.name.trim()))?.id;
-    if (!id) return null;
-    const net = f.book.events.reduce((t, e) => (e.type === "transfer" ? t + (e.toAccountId === id ? e.amountMinor : 0) - (e.fromAccountId === id ? e.amountMinor : 0) : t), 0);
-    return net > 0 ? net : null;
-  }, [f.book]);
-  const putIn = addedMinor ?? cashMinor + costMinor;
+  // What's in the account at cost, from Kotak's own figures only (cash left + shares at what you paid): entries
+  // filed in the app (a bank statement put in the wrong account, say) can't distort it.
+  const putIn = cashMinor + costMinor;
   const accountMinor = cashMinor + nowMinor;
   const live = !!todays && now - Date.parse(todays.at) < 15 * 60_000;
 
@@ -607,104 +667,66 @@ export function KotakCard() {
     }
   };
 
+  const gainMinor = accountMinor - putIn;
   return (
-    <section className="rounded-3xl border glass p-4 sm:p-5" data-testid="kotak-card">
-      <div className="flex items-center gap-3">
-        <span className="palette-fixed flex h-10 w-14 shrink-0 items-center justify-center rounded-xl border border-slate-200/80 bg-white p-1.5">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brands/bank-kotak.svg" alt="Kotak" className="h-full w-full object-contain" onError={(e) => (e.currentTarget.style.display = "none")} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="font-semibold">Kotak Neo</p>
-          <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-            <span className={cn("size-1.5 shrink-0 rounded-full", live ? "bg-emerald-500" : todays ? "bg-amber-500" : "bg-muted-foreground/40")} aria-hidden />
-            {refreshing ? "Updating…" : todays ? `Updated ${ago(todays.at, now)} · refreshes by itself` : "Not synced today"}
-          </p>
+    // The page's summary, laid out like Home's: the big figure, how it's doing, and four figures under a line.
+    <section className="relative overflow-hidden rounded-3xl border glass p-4 sm:p-6" data-testid="kotak-card">
+      <div className="flex min-h-9 items-center justify-between gap-3">
+        <p className="flex min-w-0 items-center gap-2 text-sm font-medium text-muted-foreground">
+          <span className="palette-fixed flex h-6 w-9 shrink-0 items-center justify-center rounded-md border border-slate-200/80 bg-white p-0.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brands/bank-kotak.svg" alt="Kotak" className="h-full w-full object-contain" onError={(e) => (e.currentTarget.style.display = "none")} />
+          </span>
+          <span className="truncate">Kotak Neo · account value</span>
+        </p>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button variant="ghost" size="icon" aria-label="Refresh now" title="Refresh now" disabled={refreshing} onClick={() => window.dispatchEvent(new Event(REFRESH_EVENT))}>
+            <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setDialog(true)} data-testid="kotak-sync">
+            Sync
+          </Button>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Refresh now"
-          title="Refresh now"
-          disabled={refreshing}
-          onClick={() => window.dispatchEvent(new Event(REFRESH_EVENT))}
-        >
-          <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => setDialog(true)} data-testid="kotak-sync">
-          Sync
-        </Button>
       </div>
 
       {todays ? (
         <>
-          {/* The account at a glance: what it's worth, and against what you put in. */}
-          <div className="mt-4">
-            <p className="text-xs text-muted-foreground">Account value</p>
-            <p className="text-2xl font-semibold tabular-nums">{formatPrice(accountMinor)}</p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="text-4xl font-semibold leading-none tracking-tight tabular-nums sm:text-5xl">{formatPrice(accountMinor)}</span>
             {putIn > 0 && (
-              <p className={cn("text-sm font-medium tabular-nums", accountMinor - putIn > 0 ? "text-emerald-600" : accountMinor - putIn < 0 ? "text-rose-600" : "text-muted-foreground")}>
-                {signed(accountMinor - putIn)} ({accountMinor - putIn < 0 ? "−" : "+"}{((Math.abs(accountMinor - putIn) / putIn) * 100).toFixed(2)}%) on {formatPrice(putIn)} put in
-              </p>
+              <span
+                className={cn(
+                  "rounded-full px-2.5 py-1 text-sm font-semibold tabular-nums",
+                  gainMinor > 0 ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : gainMinor < 0 ? "bg-rose-500/15 text-rose-700 dark:text-rose-300" : "bg-muted text-muted-foreground",
+                )}
+              >
+                {signed(gainMinor)} ({gainMinor < 0 ? "−" : "+"}
+                {((Math.abs(gainMinor) / putIn) * 100).toFixed(2)}%)
+              </span>
             )}
           </div>
+          <p className="mt-2 flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+            <span className={cn("size-1.5 shrink-0 rounded-full", live ? "bg-emerald-500" : "bg-amber-500")} aria-hidden />
+            {refreshing ? "Updating…" : `Updated ${ago(todays.at, now)}`} · on {formatPrice(putIn)} at cost
+          </p>
 
-          {/* Where the money is: added, invested, cash left, and how it splits. */}
-          <div className="mt-3 grid grid-cols-3 gap-2" data-testid="kotak-statement">
-            <Tile label={addedMinor ? "Added" : "In account"} value={formatPrice(putIn)} />
-            <Tile label="Invested" value={formatPrice(costMinor)} accent="bg-blue-500" />
-            <Tile label="Cash left" value={formatPrice(cashMinor)} accent="bg-emerald-500" />
-          </div>
+          <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t pt-3 sm:grid-cols-4 sm:pt-4">
+            <Metric label="Shares at cost" value={formatPrice(costMinor)} sub={`${invested.length} ${invested.length === 1 ? "stock" : "stocks"}`} />
+            <Metric label="Shares now" value={formatPrice(nowMinor)} sub={signed(nowMinor - costMinor)} toneMinor={nowMinor - costMinor} />
+            <Metric label="Cash left" value={formatPrice(cashMinor)} sub={todays.funds?.marginUsedMinor ? `${formatPrice(todays.funds.marginUsedMinor)} in use` : "to trade"} />
+            <Metric
+              label="Today's P&L"
+              value={today ? signed(today.minor) : signed(booked)}
+              toneMinor={today ? today.minor : booked}
+              sub={today ? `${today.orders} ${today.orders === 1 ? "order" : "orders"} · after charges` : "before charges"}
+            />
+          </dl>
           {putIn > 0 && (
-            <div className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-muted" role="img" aria-label={`Invested ${formatPrice(costMinor)}, cash ${formatPrice(cashMinor)}`}>
+            <div className="mt-3 flex h-1.5 w-full overflow-hidden rounded-full bg-muted" role="img" aria-label={`Shares ${formatPrice(costMinor)}, cash ${formatPrice(cashMinor)}`}>
               <span className="bg-blue-500" style={{ width: `${Math.min(100, (costMinor / putIn) * 100)}%` }} />
               <span className="bg-emerald-500" style={{ width: `${Math.min(100, (cashMinor / putIn) * 100)}%` }} />
             </div>
           )}
-
-          {/* Each stock: bought at, now, worth and gain. */}
-          {invested.length > 0 && (
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              {invested.map((i) => {
-                const price = ltp(i.symbol) ?? closeOf(i.symbol);
-                const now = price !== null ? price * i.qty : i.costMinor;
-                const gain = now - i.costMinor;
-                return (
-                  <div key={i.symbol} className="rounded-xl border bg-card p-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold">{i.symbol}</p>
-                        <p className="truncate text-xs text-muted-foreground tabular-nums">
-                          {i.qty} × {formatPrice(Math.round(i.costMinor / i.qty))}
-                          {price !== null && <> → {formatPrice(price)}</>}
-                        </p>
-                      </div>
-                      <span
-                        className={cn(
-                          "shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums",
-                          gain > 0 ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : gain < 0 ? "bg-rose-500/15 text-rose-700 dark:text-rose-300" : "bg-muted text-muted-foreground",
-                        )}
-                      >
-                        {i.costMinor ? `${gain < 0 ? "−" : "+"}${((Math.abs(gain) / i.costMinor) * 100).toFixed(2)}%` : "—"}
-                      </span>
-                    </div>
-                    <div className="mt-2 flex items-end justify-between gap-2 tabular-nums">
-                      <div>
-                        <p className="text-[11px] text-muted-foreground">Worth now</p>
-                        <p className="font-semibold">{formatPrice(now)}</p>
-                      </div>
-                      <p className={cn("text-sm font-semibold", gain > 0 ? "text-emerald-600" : gain < 0 ? "text-rose-600" : "text-muted-foreground")}>{signed(gain)}</p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
-            <Figure label="Booked today" value={signed(booked)} tone={booked > 0 ? "up" : booked < 0 ? "down" : undefined} hint="before charges" />
-            <Figure label="Margin used" value={todays.funds ? formatPrice(todays.funds.marginUsedMinor) : "—"} hint={holdingsValue ? `Holdings ${formatPrice(holdingsValue)}` : undefined} />
-          </dl>
 
           {fresh.length > 0 && (
             <button
@@ -734,26 +756,9 @@ export function KotakCard() {
               </Button>
             </div>
           )}
-
-          {todays.positions.length > 0 && (
-            <div className="mt-4 border-t pt-3">
-              <button type="button" onClick={() => setShowPositions((v) => !v)} className="flex w-full items-center justify-between text-sm font-semibold" aria-expanded={showPositions}>
-                <span>
-                  Today&apos;s positions · {todays.positions.length}
-                  {openCount > 0 && <span className="font-normal text-muted-foreground"> ({openCount} open)</span>}
-                </span>
-                <ChevronDown className={cn("size-4 transition-transform", showPositions && "rotate-180")} />
-              </button>
-              {showPositions && (
-                <div className="mt-2">
-                  <KotakPositionsList positions={todays.positions} total={false} />
-                </div>
-              )}
-            </div>
-          )}
         </>
       ) : (
-        <p className="mt-3 text-sm text-muted-foreground">Sync once to see your funds, today&apos;s positions and holdings here. After that it keeps itself up to date.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Sync once to see your account here. After that it keeps itself up to date.</p>
       )}
 
       {dialog && <KotakSyncDialog onClose={() => setDialog(false)} />}
@@ -761,25 +766,15 @@ export function KotakCard() {
   );
 }
 
-/** A small figure tile: a label (with a colour mark) and an amount. */
-function Tile({ label, value, accent }: { label: string; value: string; accent?: string }) {
+/** A figure under the summary's line, as on Home: a small label, the amount, and a note. */
+function Metric({ label, value, sub, toneMinor }: { label: string; value: string; sub?: string; toneMinor?: number }) {
+  const tone = toneMinor === undefined || toneMinor === 0 ? "" : toneMinor > 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400";
   return (
-    <div className="min-w-0 rounded-xl border bg-card px-2.5 py-2">
-      <p className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
-        {accent && <span className={cn("size-2 shrink-0 rounded-full", accent)} aria-hidden />}
-        {label}
-      </p>
-      <p className="truncate text-sm font-semibold tabular-nums">{value}</p>
+    <div className="min-w-0">
+      <dt className="truncate text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">{label}</dt>
+      <dd className={cn("mt-1 truncate text-lg font-semibold leading-none tracking-tight tabular-nums", tone)}>{value}</dd>
+      {sub && <dd className={cn("mt-1 truncate text-xs", tone || "text-muted-foreground")}>{sub}</dd>}
     </div>
   );
 }
 
-function Figure({ label, value, hint, strong, tone }: { label: string; value: string; hint?: string; strong?: boolean; tone?: "up" | "down" }) {
-  return (
-    <div className="min-w-0">
-      <dt className="truncate text-xs text-muted-foreground">{label}</dt>
-      <dd className={cn("truncate font-semibold tabular-nums", strong ? "text-xl" : "text-base", tone === "up" && "text-emerald-600", tone === "down" && "text-rose-600")}>{value}</dd>
-      {hint && <dd className="truncate text-[11px] text-muted-foreground">{hint}</dd>}
-    </div>
-  );
-}

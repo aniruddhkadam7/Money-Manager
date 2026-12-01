@@ -5,6 +5,7 @@ import { bankBrandFor, bankLogoSrc } from "@/lib/finance/bank-logos";
 import type { Account } from "@/lib/finance/types";
 import { cn } from "@/lib/utils";
 import { ACCOUNT_TYPE_INFO } from "./money/account-dialog";
+import { StockLogo } from "./investments/stock-logo";
 import { PictureIcon, type PictureName } from "./picture-icon";
 import { useStatements } from "./statements/statements-provider";
 
@@ -30,6 +31,8 @@ export function accountPicture(account: Pick<Account, "name" | "type">): Picture
 export function AccountLogo({ account, bankHint, tile = false, eager = false }: { account: Account; bankHint?: string; tile?: boolean; eager?: boolean }) {
   const brand = bankBrandFor(account.name, bankHint);
   const [broken, setBroken] = useState(false);
+  // A stock (an investment with a trading style): the company's logo.
+  if (account.type === "investment" && account.style) return <StockLogo symbol={account.name} size={tile ? "lg" : "sm"} />;
   if (!brand || broken) return <PictureIcon name={accountPicture(account)} tile={tile} className={tile ? undefined : "size-8"} />;
   return (
     // A fixed box: most bank logos carry the bank's name, so they need width more than height.

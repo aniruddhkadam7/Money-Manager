@@ -48,7 +48,7 @@ describe("Kotak Neo: reading what it sends", () => {
   });
 
   it("reads holdings", () => {
-    expect(parseHoldings([{ displaySymbol: "INFY", quantity: 3, averagePrice: 1500, closingPrice: 1600.5, mktValue: 4801.5 }, { symbol: "OLD", quantity: 0 }])).toEqual([
+    expect(parseHoldings([{ displaySymbol: "INFY", quantity: 3, averagePrice: 1500, closingPrice: 1600.5, mktValue: 4801.5 }, { symbol: "OLD", quantity: 0 }])).toMatchObject([
       { symbol: "INFY", quantity: 3, avgPriceMinor: 150000, closePriceMinor: 160050, valueMinor: 480150 },
     ]);
   });

@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { indianShares, type IndianShare } from "@/lib/stocks/indian-shares";
 import { cn } from "@/lib/utils";
 import { useStockSearch } from "./use-stock-search";
+import { StockLogo } from "./stock-logo";
 
 /**
  * The "Which stock?" box: type a few letters of a company or its symbol and pick from NSE / BSE matches
@@ -85,6 +86,7 @@ export function StockSearch({
           {shares.map((s) => (
             <li key={`${s.exchange}-${s.symbol}`} role="option" aria-selected={false}>
               <button type="button" className={row} onClick={() => pick(s.symbol, s)}>
+                <StockLogo symbol={s.symbol} size="sm" />
                 <span className="grid min-w-0 flex-1">
                   <span className="truncate font-semibold">{s.symbol}</span>
                   <span className="truncate text-xs text-muted-foreground">{s.name}</span>

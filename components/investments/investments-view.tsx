@@ -3,7 +3,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Pencil, RefreshCw, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { addDays, formatDisplayDate, formatWeekdayDate } from "@/lib/domain/dates";
 import { formatPrice, formatRupees } from "@/lib/finance/describe";
 import type { Account, TradeEvent } from "@/lib/finance/types";
@@ -21,6 +20,9 @@ import { useLtp } from "./use-ltp";
 import { KotakCard } from "./kotak-sync";
 import { PortfolioOverview } from "./portfolio-overview";
 import { useSessionState } from "@/lib/use-session-state";
+import { StockLogo } from "./stock-logo";
+import { stockHref } from "./stock-view";
+import Link from "next/link";
 
 type Tab = "overview" | "positions" | "holdings" | "orders" | "pnl";
 const TABS: { value: Tab; label: string }[] = [
@@ -102,22 +104,8 @@ export function InvestmentsView() {
     <div className="mx-auto grid w-full max-w-[1100px] grid-cols-1 gap-4 sm:gap-5 [&>*]:min-w-0">
       <PageTitle>Investments</PageTitle>
 
-      {/* Your Kotak Neo account: funds, today's positions and new trades, kept up to date by itself. */}
-      <KotakCard />
-
-      {/* Solid, not frosted: the glass blur smeared the bright Buy / Sell colours into a band across the card. */}
-      <Card className="bg-[var(--glass-solid)] [&::before]:[-webkit-backdrop-filter:none] [&::before]:[backdrop-filter:none]">
-        <CardContent className="grid grid-cols-1 gap-4 pt-5 max-sm:px-4 [&>*]:min-w-0">
-          <div>
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">Today&apos;s P&amp;L</p>
-            <p className={cn("text-3xl font-semibold tabular-nums", tone(booked + live))}>{signedPrice(booked + live)}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-              Booked {signedPrice(booked)} after {formatPrice(todayStats.chargesMinor)} charges
-              {anyOpen && ` · open ${signedPrice(live)}`} · {todayStats.orders} {todayStats.orders === 1 ? "order" : "orders"}
-            </p>
-          </div>
-        </CardContent>
-      </Card>
+      {/* The summary, as on Home: your Kotak Neo account's value, and today's P&L. */}
+      <KotakCard today={{ minor: booked + live, orders: todayStats.orders }} />
 
       {rejected.length > 0 && (
         <div className="flex items-start gap-2 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">
@@ -188,14 +176,14 @@ function Positions({
   }
 
   return (
-    <Card className="overflow-hidden">
-      <CardHeader className="max-sm:px-4 max-sm:pt-4">
-        <CardTitle>Positions ({rows.length})</CardTitle>
+    <Panel className="overflow-hidden">
+      <PanelHead>
+        <PanelTitle>Positions ({rows.length})</PanelTitle>
         <div className="text-right">
           <p className={cn("text-sm font-semibold tabular-nums", tone(total))}>{signedPrice(total)}</p>
           {at && <p className="text-[10px] text-muted-foreground">LTP {new Date(at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</p>}
         </div>
-      </CardHeader>
+      </PanelHead>
       {stale.length > 0 && (
         <p className="mx-4 mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:mx-6">
           {stale.map((p) => p.symbol).join(", ")} MIS {stale.length === 1 ? "is" : "are"} still open from an earlier day. Zerodha squares MIS off at 3:20 PM:
@@ -224,7 +212,10 @@ function Positions({
                 {d && <span className="tabular-nums">{d.buyQuantity + d.sellQuantity} traded today</span>}
               </div>
               <div className="flex items-baseline justify-between gap-3">
-                <span className="font-semibold">{p.symbol}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <StockLogo symbol={p.symbol} size="xs" />
+                  <span className="truncate font-semibold">{p.symbol}</span>
+                </span>
                 <span className={cn("font-semibold tabular-nums", tone(pnl))}>{signedPrice(pnl)}</span>
               </div>
               <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
@@ -234,7 +225,7 @@ function Positions({
           );
         })}
       </ul>
-    </Card>
+    </Panel>
   );
 }
 
@@ -265,8 +256,8 @@ function Holdings({
           No delivery holdings. Buy with <strong>Longterm CNC</strong> to keep shares; they show here with their value at today&apos;s price.
         </Empty>
       ) : (
-        <Card className="overflow-hidden">
-          <CardContent className="grid grid-cols-2 gap-3 pt-5 text-sm tabular-nums max-sm:px-4">
+        <Panel className="overflow-hidden">
+          <PanelBody className="grid grid-cols-2 gap-3 text-sm tabular-nums sm:grid-cols-4">
             <Stat label="Invested" value={formatPrice(invested)} />
             <Stat label="Current" value={priced ? formatPrice(current) : "—"} />
             <Stat
@@ -275,13 +266,14 @@ function Holdings({
               className={priced ? tone(pnl) : undefined}
             />
             <Stat label="Holdings" value={String(positions.length)} />
-          </CardContent>
+          </PanelBody>
           <ul className="divide-y border-t">
             {positions.map((p) => {
               const last = ltp(p.symbol);
               const gain = unrealized(p);
               return (
-                <li key={p.holding.id} className="grid gap-1.5 px-4 py-3 sm:px-6">
+                <li key={p.holding.id}>
+                  <Link href={stockHref(p.symbol)} className="grid gap-1.5 px-4 py-3 hover:bg-muted/40 sm:px-6">
                   <div className="flex justify-between gap-3 text-xs text-muted-foreground tabular-nums">
                     <span>
                       Qty. {p.quantity} · Avg. {formatPrice(p.avgPriceMinor)}
@@ -289,7 +281,10 @@ function Holdings({
                     {gain !== null && p.openCostMinor > 0 && <span className={tone(gain)}>{((gain / p.openCostMinor) * 100).toFixed(2)}%</span>}
                   </div>
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className="font-semibold">{p.symbol}</span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <StockLogo symbol={p.symbol} size="xs" />
+                      <span className="truncate font-semibold">{p.symbol}</span>
+                    </span>
                     <span className={cn("font-semibold tabular-nums", gain !== null ? tone(gain) : "")}>{gain !== null ? signedPrice(gain) : "—"}</span>
                   </div>
                   <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground tabular-nums">
@@ -298,20 +293,21 @@ function Holdings({
                       {last !== null && ` · LTP ${formatPrice(last)}`}
                     </span>
                   </div>
+                  </Link>
                 </li>
               );
             })}
           </ul>
-        </Card>
+        </Panel>
       )}
 
       {/* Investments recorded by amount (funds, gold…), from before stock orders. */}
       {others.length > 0 && (
-        <Card>
-          <CardHeader className="max-sm:px-4 max-sm:pt-4">
-            <CardTitle>Other investments</CardTitle>
+        <Panel>
+          <PanelHead>
+            <PanelTitle>Other investments</PanelTitle>
             <span className="text-sm font-semibold tabular-nums">{formatRupees(others.reduce((t, h) => t + h.valueMinor, 0))}</span>
-          </CardHeader>
+          </PanelHead>
           <ul className="divide-y">
             {others.map((h) => (
               <li key={h.account.id} className="flex items-center gap-3 px-4 py-3 sm:px-6">
@@ -333,7 +329,7 @@ function Holdings({
               </li>
             ))}
           </ul>
-        </Card>
+        </Panel>
       )}
       <AccountDialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)} editing={editing} />
     </div>
@@ -363,11 +359,11 @@ function Orders({ fills, rejected }: { fills: TradeFill[]; rejected: string[] })
       {[...days.entries()].map(([date, list]) => {
         const net = list.reduce((t, r) => t + (r.fill ? r.fill.grossMinor - r.event.chargesMinor : 0), 0);
         return (
-          <Card key={date} className="overflow-hidden">
-            <CardHeader className="py-3 max-sm:px-4">
-              <CardTitle className="text-sm">{formatWeekdayDate(date)}</CardTitle>
+          <Panel key={date} className="overflow-hidden">
+            <PanelHead className="py-3 max-sm:px-4">
+              <PanelTitle className="text-sm">{formatWeekdayDate(date)}</PanelTitle>
               <span className={cn("text-sm font-semibold tabular-nums", tone(net))}>{signedPrice(net)}</span>
-            </CardHeader>
+            </PanelHead>
             <ul className="divide-y border-t">
               {list.map(({ event: e, fill }) => {
                 const holding = accounts.get(e.holdingId);
@@ -404,7 +400,7 @@ function Orders({ fills, rejected }: { fills: TradeFill[]; rejected: string[] })
                 );
               })}
             </ul>
-          </Card>
+          </Panel>
         );
       })}
     </div>
@@ -424,10 +420,10 @@ function PnL({ journal, today }: { journal: ReturnType<typeof buildJournal>; tod
         <RangeTabs label="Period" value={period} options={PERIODS} onChange={setPeriod} />
       </div>
 
-      <Card>
-        <CardContent className="grid grid-cols-1 gap-4 pt-5 max-sm:px-4 [&>*]:min-w-0">
+      <Panel>
+        <PanelBody className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
           <div>
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">Net realised P&amp;L</p>
+            <p className="text-sm font-medium text-muted-foreground">Net realised P&amp;L</p>
             <p className={cn("text-3xl font-semibold tabular-nums", tone(s.netMinor))}>{signedPrice(s.netMinor)}</p>
             <p className="text-xs text-muted-foreground tabular-nums">
               Gross {signedPrice(s.grossMinor)} − charges {formatPrice(s.chargesMinor)} · turnover {formatRupees(s.turnoverMinor)}
@@ -444,14 +440,14 @@ function PnL({ journal, today }: { journal: ReturnType<typeof buildJournal>; tod
             <Stat label="Charges" value={formatPrice(s.chargesMinor)} hint={s.grossMinor > 0 ? `${Math.round((s.chargesMinor / s.grossMinor) * 100)}% of gross` : undefined} />
           </div>
           <p className="text-xs text-muted-foreground">A trade is a position from flat back to flat; it counts as won or lost after its charges.</p>
-        </CardContent>
-      </Card>
+        </PanelBody>
+      </Panel>
 
       {s.days.length > 0 && (
-        <Card>
-          <CardHeader className="max-sm:px-4 max-sm:pt-4">
-            <CardTitle>Day by day</CardTitle>
-          </CardHeader>
+        <Panel>
+          <PanelHead>
+            <PanelTitle>Day by day</PanelTitle>
+          </PanelHead>
           <ul className="grid gap-1.5 px-4 pb-4 sm:px-6">
             {[...s.days].reverse().map((d) => (
               <li key={d.date} className="grid grid-cols-[5.5rem_1fr_6.5rem] items-center gap-2 text-sm">
@@ -468,28 +464,31 @@ function PnL({ journal, today }: { journal: ReturnType<typeof buildJournal>; tod
               </li>
             ))}
           </ul>
-        </Card>
+        </Panel>
       )}
 
       {s.bySymbol.length > 0 && (
-        <Card>
-          <CardHeader className="max-sm:px-4 max-sm:pt-4">
-            <CardTitle>By stock</CardTitle>
-          </CardHeader>
+        <Panel>
+          <PanelHead>
+            <PanelTitle>By stock</PanelTitle>
+          </PanelHead>
           <ul className="divide-y">
             {s.bySymbol.map((r) => (
-              <li key={`${r.symbol}-${r.product}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm sm:px-6">
+              <li key={`${r.symbol}-${r.product}`}>
+                <Link href={stockHref(r.symbol)} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm hover:bg-muted/40 sm:px-6">
                 <span className="flex items-center gap-2">
+                  <StockLogo symbol={r.symbol} size="xs" />
                   <span className="font-semibold">{r.symbol}</span>
                   <span className="text-xs text-muted-foreground">
                     {r.product === "intraday" ? "MIS" : "CNC"} · {r.orders} {r.orders === 1 ? "order" : "orders"}
                   </span>
                 </span>
                 <span className={cn("font-medium tabular-nums", tone(r.netMinor))}>{signedPrice(r.netMinor)}</span>
+                </Link>
               </li>
             ))}
           </ul>
-        </Card>
+        </Panel>
       )}
 
       {s.orders === 0 && <Empty>No orders in this period.</Empty>}
@@ -498,6 +497,20 @@ function PnL({ journal, today }: { journal: ReturnType<typeof buildJournal>; tod
 }
 
 /* ---------------- Bits ---------------- */
+
+/** A card as on Home: frosted, rounded, with the same padding and headings. */
+function Panel({ className, ...props }: React.ComponentProps<"section">) {
+  return <section className={cn("overflow-hidden rounded-3xl border glass", className)} {...props} />;
+}
+function PanelHead({ className, ...props }: React.ComponentProps<"div">) {
+  return <div className={cn("flex items-center justify-between gap-3 px-4 pt-4 pb-2 sm:px-6 sm:pt-5", className)} {...props} />;
+}
+function PanelTitle({ className, ...props }: React.ComponentProps<"h2">) {
+  return <h2 className={cn("text-base font-semibold", className)} {...props} />;
+}
+function PanelBody({ className, ...props }: React.ComponentProps<"div">) {
+  return <div className={cn("p-4 sm:p-6", className)} {...props} />;
+}
 
 function Stat({ label, value, hint, className }: { label: string; value: string; hint?: string; className?: string }) {
   return (

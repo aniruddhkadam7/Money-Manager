@@ -48,6 +48,8 @@ export interface KotakHolding {
   symbol: string;
   quantity: number;
   avgPriceMinor: number;
+  /** What the shares cost in all (Kotak's own figure, else the exact average times the shares), in paise. */
+  costMinor: number;
   closePriceMinor: number;
   valueMinor: number;
 }
@@ -198,6 +200,8 @@ export function parseHoldings(rows: Json[]): KotakHolding[] {
       symbol: cleanSymbol(r.displaySymbol || r.symbol),
       quantity: Number(r.quantity ?? 0),
       avgPriceMinor: paise(r.averagePrice),
+      // Not the rounded average × shares: 7 × ₹1,523.4567 is ₹10,664.20, not 7 × ₹1,523.46.
+      costMinor: Number(r.holdingCost) > 0 ? paise(r.holdingCost) : Math.round(Number(r.averagePrice ?? 0) * Number(r.quantity ?? 0) * 100),
       closePriceMinor: paise(r.closingPrice),
       valueMinor: paise(r.mktValue),
     }))
