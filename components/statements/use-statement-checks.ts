@@ -28,13 +28,43 @@ export interface StatementCheck {
 /** Under a rupee apart counts as matching: statements round, and a paisa off isn't worth a warning. */
 export const statementMatches = (c: StatementCheck) => Math.abs(c.appMinor - c.closingMinor) < 100;
 
+/** When the bank made the file, from names like "2026-12-01-08-48-57-Account_…" (Kotak's); "" when it doesn't say. */
+export function madeAt(filename?: string): string {
+  const m = filename?.match(/(20\d\d)-(\d\d)-(\d\d)-(\d\d)-(\d\d)-(\d\d)/);
+  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}` : "";
+}
+
+type Ordered = { periodEnd?: string | null; uploadedAt?: string; filename?: string };
+
+/**
+ * Statements in the order they count, so the last one for an account and day is the one whose closing balance is
+ * used. By the day they end; for two ending the same day (one downloaded in the morning, one in the evening), the
+ * later snapshot, whatever order they were uploaded in: first the one with more transactions on that day (a later
+ * download has everything the earlier one had, and more), then the time the bank made the file, then upload time.
+ */
+export function inOrder<T extends Ordered>(imports: T[], endDayRows: (i: T) => number = () => 0): T[] {
+  const key = new Map(imports.map((i) => [i, { n: endDayRows(i), made: madeAt(i.filename) }]));
+  return [...imports].sort((a, b) => {
+    const ka = key.get(a)!;
+    const kb = key.get(b)!;
+    return (
+      (a.periodEnd ?? "").localeCompare(b.periodEnd ?? "") ||
+      ka.n - kb.n ||
+      (ka.made && kb.made ? ka.made.localeCompare(kb.made) : 0) ||
+      (a.uploadedAt ?? "").localeCompare(b.uploadedAt ?? "")
+    );
+  });
+}
+
 /**
  * Each account's latest statement with a closing balance. A difference between its closing balance and
  * the app's balance on that same day means an entry up to that date doesn't match the bank.
  */
 export function useStatementChecks(): Map<string, StatementCheck> {
   const { book, ledger } = useFinance();
-  const { imports } = useStatements();
+  const { imports, rowsOf } = useStatements();
+  // How many of a statement's transactions fall on its last day (a later download that day has more).
+  const endDayRows = (i: { id: string; periodEnd?: string | null }) => rowsOf(i.id).filter((r) => r.transactionDate === i.periodEnd).length;
   const kotak = useKotakFunds();
   return useMemo(() => {
     const out = new Map<string, StatementCheck>();
@@ -43,13 +73,13 @@ export function useStatementChecks(): Map<string, StatementCheck> {
       const last = Object.keys(kotak.byDate).sort().at(-1);
       if (last) out.set(kotak.accountId, { date: last, closingMinor: kotak.byDate[last], appMinor: 0, source: "kotak" });
     }
-    for (const i of imports) {
+    for (const i of inOrder(imports, endDayRows)) {
       const account = book.accounts.find((a) => a.id === i.accountId);
       const closing = statementClosing(i, account?.type);
       // The trading account's balance is the broker's, never a bank statement's.
       if (i.status === "FAILED" || closing == null || !i.periodEnd || (account && isBrokerAccount(account))) continue;
       const prev = out.get(i.accountId);
-      if (!prev || i.periodEnd > prev.date) {
+      if (!prev || i.periodEnd >= prev.date) {
         out.set(i.accountId, { date: i.periodEnd, closingMinor: closing, appMinor: 0, bankHint: i.bankHint, accountMask: i.accountMask });
       }
     }
@@ -57,7 +87,7 @@ export function useStatementChecks(): Map<string, StatementCheck> {
       check.appMinor = statementBalanceAt(book, ledger, accountId, check.date);
     }
     return out;
-  }, [imports, book, ledger, kotak]);
+  }, [imports, book, ledger, kotak, rowsOf]);
 }
 
 /**
@@ -66,14 +96,17 @@ export function useStatementChecks(): Map<string, StatementCheck> {
  */
 export function useStatementGaps(): AnchorGap[] {
   const { book, ledger, today } = useFinance();
-  const { imports } = useStatements();
+  const { imports, rowsOf } = useStatements();
+  // How many of a statement's transactions fall on its last day (a later download that day has more).
+  const endDayRows = (i: { id: string; periodEnd?: string | null }) => rowsOf(i.id).filter((r) => r.transactionDate === i.periodEnd).length;
   const kotak = useKotakFunds();
   // Shares at their market value, on the same footing (see MarketValueProvider).
   const marks = useMarketMarks();
   return useMemo(() => {
     // One per account and day (a statement imported twice counts once).
     const anchors = new Map<string, { accountId: string; date: string; closingMinor: number }>();
-    for (const i of imports) {
+    // Later ones replace earlier ones for the same day (see inOrder).
+    for (const i of inOrder(imports, endDayRows)) {
       const closing = statementClosing(i, book.accounts.find((a) => a.id === i.accountId)?.type);
       const account = book.accounts.find((a) => a.id === i.accountId);
       if (i.status === "FAILED" || closing == null || !i.periodEnd || !i.accountId || (account && isBrokerAccount(account))) continue;
@@ -87,7 +120,7 @@ export function useStatementGaps(): AnchorGap[] {
       if (last && last < today) anchors.set(`${kotak.accountId}|${today}`, { accountId: kotak.accountId, date: today, closingMinor: kotak.byDate[last] });
     }
     return [...anchorGaps(book, ledger, [...anchors.values()], true), ...marks];
-  }, [imports, book, ledger, kotak, marks, today]);
+  }, [imports, book, ledger, kotak, marks, today, rowsOf]);
 }
 
 /**
