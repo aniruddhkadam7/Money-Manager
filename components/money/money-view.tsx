@@ -1,5 +1,6 @@
 "use client";
 
+import { shortAccountName } from "@/lib/finance/short-name";
 import { bankAsOf } from "@/lib/card-mail/available";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -11,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { bankBrandFor } from "@/lib/finance/bank-logos";
 import { formatRupees } from "@/lib/finance/describe";
-import { formatDisplayDate } from "@/lib/domain/dates";
+import { formatDayMonth, formatDisplayDate } from "@/lib/domain/dates";
 import type { Account, AccountType, LoanTerms } from "@/lib/finance/types";
 import { cn } from "@/lib/utils";
 import { useEventDialog } from "../events/event-dialog";
@@ -583,6 +584,9 @@ export function MoneyView() {
   );
 }
 
+/** "1 Dec" this year, "1 Dec 2025" otherwise: short enough for an account row. */
+const shortDate = (iso: string) => (iso.slice(0, 4) === String(new Date().getFullYear()) ? formatDayMonth(iso) : formatDisplayDate(iso));
+
 function AccountRow({
   account,
   bankHint,
@@ -620,9 +624,10 @@ function AccountRow({
         <AccountLogo account={account} bankHint={bankHint} tile />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">
-          {account.name}
-          {mask && <span className="font-normal text-muted-foreground"> ••{mask}</span>}
+        {/* The name gives way before the account digits do, so two accounts at one bank stay told apart. */}
+        <p className="flex min-w-0 items-baseline gap-1 font-medium" title={account.name}>
+          <span className="truncate">{shortAccountName(account.name)}</span>
+          {mask && <span className="shrink-0 text-sm font-normal text-muted-foreground">••{mask}</span>}
         </p>
         <p className="truncate text-sm text-muted-foreground">{detail}</p>
         {startingCash !== undefined && (
@@ -632,12 +637,12 @@ function AccountRow({
         )}
         {statement && !off && (
           <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-emerald-700" data-testid="statement-balance">
-            <CheckCircle2 className="size-3.5 shrink-0" /> {statement.source === "kotak" ? "As per Kotak Neo sync" : "Matches bank on"} {formatDisplayDate(statement.date)}
+            <CheckCircle2 className="size-3.5 shrink-0" /> {statement.source === "kotak" ? "Kotak Neo sync" : "Matches bank"} · {shortDate(statement.date)}
           </p>
         )}
         {statement && off && (
           <p className="mt-0.5 truncate text-xs text-amber-700" data-testid="statement-gap" title="The balance follows the bank statement; your entries up to that day add up to a different amount.">
-            {statement.source === "kotak" ? "As per Kotak Neo sync" : "As per statement"} {formatDisplayDate(statement.date)} · {formatRupees(statement.closingMinor - statement.appMinor)} not in your entries
+            {statement.source === "kotak" ? "Kotak Neo sync" : "Statement"} {shortDate(statement.date)} · {formatRupees(statement.closingMinor - statement.appMinor)} not in entries
           </p>
         )}
       </div>

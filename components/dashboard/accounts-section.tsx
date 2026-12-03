@@ -1,5 +1,6 @@
 "use client";
 
+import { shortAccountName } from "@/lib/finance/short-name";
 import { bankAsOf } from "@/lib/card-mail/available";
 import { isBrokerAccount } from "@/lib/brokers/broker-account";
 import Link from "next/link";
@@ -65,9 +66,9 @@ export function AccountsSection({ book, state }: { book: Book; state: FinancialS
           className="flex items-center gap-2 after:absolute after:inset-0 after:rounded-xl after:content-[''] group-hover:[&>span:last-child]:underline max-sm:[&>span:first-child]:h-7 max-sm:[&>span:first-child]:max-w-11"
         >
           <AccountLogo account={account} bankHint={bankOf(account.id)} eager />
-          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-slate-900 sm:text-sm">
-            {account.name}
-            {(masks.get(account.id) ?? check?.accountMask) && <span className="font-normal text-slate-500"> ••{masks.get(account.id) ?? check?.accountMask}</span>}
+          <span className="flex min-w-0 flex-1 items-baseline gap-1 text-[13px] font-semibold text-slate-900 sm:text-sm" title={account.name}>
+            <span className="truncate">{shortAccountName(account.name)}</span>
+            {(masks.get(account.id) ?? check?.accountMask) && <span className="shrink-0 font-normal text-slate-500">••{masks.get(account.id) ?? check?.accountMask}</span>}
           </span>
         </Link>
         <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between sm:gap-2">
