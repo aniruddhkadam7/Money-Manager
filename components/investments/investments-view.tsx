@@ -105,7 +105,18 @@ export function InvestmentsView() {
       <PageTitle>Investments</PageTitle>
 
       {/* The summary, as on Home: your Kotak Neo account's value, and today's P&L. */}
-      <KotakCard today={{ minor: booked + live, orders: todayStats.orders }} />
+      <KotakCard
+        today={{
+          minor: booked + live,
+          orders: todayStats.orders,
+          lines: rows.map((p) => {
+            const b = bookedToday(todays, p);
+            const u = unrealized(p);
+            const parts = [b !== 0 && `booked ${b > 0 ? "+" : "−"}${formatPrice(Math.abs(b))} after charges`, u !== null && u !== 0 && `open ${u > 0 ? "+" : "−"}${formatPrice(Math.abs(u))} at the last price`].filter(Boolean);
+            return { label: p.symbol, note: parts.length ? parts.join(" · ") : undefined, amountMinor: b + (u ?? 0) };
+          }),
+        }}
+      />
 
       {rejected.length > 0 && (
         <div className="flex items-start gap-2 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">

@@ -70,14 +70,31 @@ export function CloudGate({ children }: { children: ReactNode }) {
 
   // Leaving the app unlocked (a reload, or closing it) is noted, so a quick reload doesn't ask again;
   // once it's locked, that note is dropped, so reloading the lock screen can't get past it.
+  // pagehide alone isn't enough: a page torn down abruptly (a GPU/power switch when the charger is plugged
+  // in, a webview being recreated) never fires it, so the note is also refreshed while the app is open
+  // and visible, and whenever it's hidden or frozen.
   useEffect(() => {
     if (!hasPasscode) return;
     if (locked) {
       forgetLeftUnlocked();
       return;
     }
+    const onHidden = () => {
+      if (document.hidden) noteLeftUnlocked();
+    };
+    noteLeftUnlocked();
+    const beat = window.setInterval(() => {
+      if (!document.hidden) noteLeftUnlocked();
+    }, 15_000);
     window.addEventListener("pagehide", noteLeftUnlocked);
-    return () => window.removeEventListener("pagehide", noteLeftUnlocked);
+    document.addEventListener("freeze", noteLeftUnlocked);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      window.clearInterval(beat);
+      window.removeEventListener("pagehide", noteLeftUnlocked);
+      document.removeEventListener("freeze", noteLeftUnlocked);
+      document.removeEventListener("visibilitychange", onHidden);
+    };
   }, [hasPasscode, locked]);
 
   // The data keeps loading behind the lock; nothing of it shows until it's unlocked.

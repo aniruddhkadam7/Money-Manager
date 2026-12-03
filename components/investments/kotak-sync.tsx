@@ -6,7 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { authFetch } from "@/lib/cloud/client";
 import { appStorage } from "@/lib/cloud/sync";
-import { recordKotakFunds, recordKotakPositions, useKotakPositions } from "@/lib/brokers/kotak-store";
+import { recordKotakFunds, recordKotakPositions, useKotakFunds, useKotakPositions } from "@/lib/brokers/kotak-store";
+import { addDays } from "@/lib/domain/dates";
+import { ledgerIds } from "@/lib/finance/engine";
+import { sampleDates } from "@/lib/finance/series";
+import { gapAt, markAt } from "@/lib/finance/statement-anchor";
+import { ValueSparkline } from "../dashboard/net-worth-sparkline";
+import { useCardPeriod } from "../dashboard/period";
+import { useStatementGaps } from "../statements/use-statement-checks";
 import { IMPORTED_KEY, INBOX_KEY, parseImported, parseInbox } from "@/lib/brokers/kotak-inbox";
 import type { KotakHolding, KotakPosition, KotakSync, KotakTrade } from "@/lib/brokers/kotak-neo";
 import { formatPrice } from "@/lib/finance/describe";
@@ -20,6 +27,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { SIDE_TONE } from "./trade-form";
 import { useLtp } from "./use-ltp";
 import { StockLogo } from "./stock-logo";
+import { stockHref } from "./stock-view";
+import { ExplainSheet, HowIcon, useExplain, type ExplainRow } from "../explainer";
 import { refreshTradingDay } from "@/lib/stocks/trading-day";
 
 /** A trade from Kotak, and whether it's already in your entries (by Kotak's reference, or the same order typed in). */
@@ -612,7 +621,7 @@ function ago(at: string, now: number): string {
  * when it was last updated (it refreshes by itself), new trades not yet in your entries, and today's positions.
  */
 /** Your Kotak Neo account, as the Invest page's summary. `today` is today's P&L from your entries (booked + open). */
-export function KotakCard({ today }: { today?: { minor: number; orders: number } }) {
+export function KotakCard({ today }: { today?: { minor: number; orders: number; lines?: { label: string; note?: string; amountMinor: number }[] } }) {
   const f = useFinance();
   const rec = useKotakPositions();
   const refreshing = useRefreshing();
@@ -668,6 +677,76 @@ export function KotakCard({ today }: { today?: { minor: number; orders: number }
   };
 
   const gainMinor = accountMinor - putIn;
+
+  // The account's value on each day, for the graph (as Home's net worth): Kotak Neo's cash (Kotak's own figure on
+  // each day synced) plus your shares at that day's close. Today's point is the live figure above it.
+  const funds = useKotakFunds();
+  const gaps = useStatementGaps();
+  const cashId = funds && f.book.accounts.some((a) => a.id === funds.accountId) ? funds.accountId : kotakId;
+  const moves = useMemo(() => {
+    const stockIds = new Set(f.book.accounts.filter((a) => a.type === "investment" && a.style).map((a) => a.id));
+    const ids = [...(cashId ? [cashId] : []), ...stockIds];
+    const byLedger = new Map(ids.map((id) => [ledgerIds.account(id), id]));
+    // `trade`: a posting from a trade (it moves a stock too), as opposed to money added to or taken out of Kotak.
+    const out: { date: string; accountId: string; amountMinor: number; trade: boolean }[] = [];
+    for (const e of f.ledger.entries) {
+      const trade = e.postings.some((p) => p.ledger.startsWith("acct:") && stockIds.has(p.ledger.slice(5)));
+      for (const p of e.postings) if (byLedger.has(p.ledger)) out.push({ date: e.date, accountId: byLedger.get(p.ledger)!, amountMinor: p.amountMinor, trade });
+    }
+    return { ids, list: out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) };
+  }, [f.book.accounts, f.ledger, cashId]);
+  const firstActivity = moves.list[0]?.date ?? (funds ? Object.keys(funds.byDate).sort()[0] ?? null : null);
+  const period = useCardPeriod("kotak", firstActivity);
+  const series = useMemo(() => {
+    if (!firstActivity) return { points: [], pnl: [] as number[] };
+    // From the day before the span, but never before the account's first day: nothing was in it then.
+    const before = addDays(period.from, -1);
+    const dates = sampleDates(before < firstActivity ? firstActivity : before, period.to, 60);
+    // Cash on each day: what your entries record, plus one constant, so today's is Kotak's figure. Not Kotak's figure
+    // for each day synced: one taken before that day's trades (or counting pledged shares) counted shares twice.
+    const recordedCash = cashId ? moves.list.reduce((t, m) => (m.accountId === cashId ? t + m.amountMinor : t), 0) : 0;
+    const unrecorded = todays && cashId ? cashMinor - recordedCash : cashId ? gapAt(gaps, cashId, f.today) : 0;
+    const raw = new Map<string, number>();
+    let tradeCash = 0;
+    let i = 0;
+    const pnl: number[] = [];
+    const points = dates.map((date) => {
+      while (i < moves.list.length && moves.list[i].date <= date) {
+        const m = moves.list[i++];
+        raw.set(m.accountId, (raw.get(m.accountId) ?? 0) + m.amountMinor);
+        if (m.trade && m.accountId === cashId) tradeCash += m.amountMinor;
+      }
+      let shares = 0;
+      for (const id of moves.ids) if (id !== cashId) shares += (raw.get(id) ?? 0) + markAt(gaps, id, date);
+      // Cash can't go below nothing: worked back from Kotak's figure past money you hadn't recorded, it would.
+      const live = date === f.today && !!todays;
+      const cash = live ? cashMinor : cashId ? Math.max(0, (raw.get(cashId) ?? 0) + unrecorded) : 0;
+      if (live) shares = nowMinor;
+      // Profit or loss so far: what the shares are worth, less what the trades took from the cash (charges included).
+      pnl.push(shares + tradeCash);
+      return { date, valueMinor: cash + shares, note: `Cash ${formatPrice(cash)} · shares ${formatPrice(shares)}` };
+    });
+    return { points, pnl };
+  }, [moves, cashId, gaps, period.from, period.to, firstActivity, f.today, todays, cashMinor, nowMinor]);
+  const points = series.points;
+  // Money added to Kotak isn't a gain: the graph's colour and figure follow the profit or loss over the span.
+  const spanPnl = series.pnl.length > 1 ? series.pnl[series.pnl.length - 1] - series.pnl[0] : 0;
+
+  // The ⓘ beside each figure, as on Home: how it adds up.
+  const howValue = useExplain();
+  const howGain = useExplain();
+  const howCost = useExplain();
+  const howNow = useExplain();
+  const howCash = useExplain();
+  const howToday = useExplain();
+  const stocksLabel = `${invested.length} ${invested.length === 1 ? "stock" : "stocks"}`;
+  const priceOf = (i: (typeof invested)[number]) => ltp(i.symbol) ?? closeOf(i.symbol) ?? i.costMinor / i.qty;
+  const priceNote = (i: (typeof invested)[number]) => (ltp(i.symbol) !== null ? "last price" : closeOf(i.symbol) !== null ? "last close" : "price unknown: at cost");
+  const costRows: ExplainRow[] = invested.map((i) => ({ label: i.symbol, note: `${i.qty} × ${formatPrice(Math.round(i.costMinor / i.qty))} bought at`, amountMinor: i.costMinor, href: stockHref(i.symbol) }));
+  const nowRows: ExplainRow[] = invested.map((i) => ({ label: i.symbol, note: `${i.qty} × ${formatPrice(Math.round(priceOf(i)))} ${priceNote(i)}`, amountMinor: Math.round(priceOf(i) * i.qty), href: stockHref(i.symbol) }));
+  const changeRows: ExplainRow[] = invested.map((i) => ({ label: i.symbol, note: `${formatPrice(i.costMinor)} → ${formatPrice(Math.round(priceOf(i) * i.qty))}`, amountMinor: Math.round(priceOf(i) * i.qty) - i.costMinor, href: stockHref(i.symbol) }));
+  const cashRow: ExplainRow = { label: "Cash left", note: "to trade, as Kotak shows it", amountMinor: cashMinor, picture: "cash" };
+
   return (
     // The page's summary, laid out like Home's: the big figure, how it's doing, and four figures under a line.
     <section className="relative overflow-hidden rounded-3xl border glass p-4 sm:p-6" data-testid="kotak-card">
@@ -680,6 +759,7 @@ export function KotakCard({ today }: { today?: { minor: number; orders: number }
           <span className="truncate">Kotak Neo · account value</span>
         </p>
         <div className="flex shrink-0 items-center gap-1">
+          {period.stepper}
           <Button variant="ghost" size="icon" aria-label="Refresh now" title="Refresh now" disabled={refreshing} onClick={() => window.dispatchEvent(new Event(REFRESH_EVENT))}>
             <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
           </Button>
@@ -691,31 +771,42 @@ export function KotakCard({ today }: { today?: { minor: number; orders: number }
 
       {todays ? (
         <>
+          <div className="lg:flex lg:items-end lg:justify-between lg:gap-10">
+          <div className="shrink-0">
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-2">
             <span className="text-4xl font-semibold leading-none tracking-tight tabular-nums sm:text-5xl">{formatPrice(accountMinor)}</span>
+            <HowIcon onClick={howValue.open} label="Account value" />
             {putIn > 0 && (
-              <span
+              <button
+                type="button"
+                onClick={howGain.open}
+                title="How it's doing"
+                data-testid="kotak-gain"
                 className={cn(
-                  "rounded-full px-2.5 py-1 text-sm font-semibold tabular-nums",
+                  "rounded-full px-2.5 py-1 text-sm font-semibold tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   gainMinor > 0 ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : gainMinor < 0 ? "bg-rose-500/15 text-rose-700 dark:text-rose-300" : "bg-muted text-muted-foreground",
                 )}
               >
                 {signed(gainMinor)} ({gainMinor < 0 ? "−" : "+"}
                 {((Math.abs(gainMinor) / putIn) * 100).toFixed(2)}%)
-              </span>
+              </button>
             )}
           </div>
           <p className="mt-2 flex items-center gap-1.5 truncate text-xs text-muted-foreground">
             <span className={cn("size-1.5 shrink-0 rounded-full", live ? "bg-emerald-500" : "bg-amber-500")} aria-hidden />
             {refreshing ? "Updating…" : `Updated ${ago(todays.at, now)}`} · on {formatPrice(putIn)} at cost
           </p>
+          <ValueSparkline points={points} period={period} label="Account value" testId="kotak-sparkline" change={{ minor: spanPnl, up: "Profit", down: "Loss" }} />
+          </div>
 
-          <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t pt-3 sm:grid-cols-4 sm:pt-4">
-            <Metric label="Shares at cost" value={formatPrice(costMinor)} sub={`${invested.length} ${invested.length === 1 ? "stock" : "stocks"}`} />
-            <Metric label="Shares now" value={formatPrice(nowMinor)} sub={signed(nowMinor - costMinor)} toneMinor={nowMinor - costMinor} />
-            <Metric label="Cash left" value={formatPrice(cashMinor)} sub={todays.funds?.marginUsedMinor ? `${formatPrice(todays.funds.marginUsedMinor)} in use` : "to trade"} />
+          <div className="min-w-0 lg:max-w-4xl lg:flex-1">
+          <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t pt-3 sm:mt-5 sm:grid-cols-4 sm:pt-4 lg:mt-0 lg:border-t-0 lg:pt-0">
+            <Metric label="Shares at cost" onHow={howCost.open} value={formatPrice(costMinor)} sub={stocksLabel} />
+            <Metric label="Shares now" onHow={howNow.open} value={formatPrice(nowMinor)} sub={signed(nowMinor - costMinor)} toneMinor={nowMinor - costMinor} />
+            <Metric label="Cash left" onHow={howCash.open} value={formatPrice(cashMinor)} sub={todays.funds?.marginUsedMinor ? `${formatPrice(todays.funds.marginUsedMinor)} in use` : "to trade"} />
             <Metric
               label="Today's P&L"
+              onHow={howToday.open}
               value={today ? signed(today.minor) : signed(booked)}
               toneMinor={today ? today.minor : booked}
               sub={today ? `${today.orders} ${today.orders === 1 ? "order" : "orders"} · after charges` : "before charges"}
@@ -727,6 +818,8 @@ export function KotakCard({ today }: { today?: { minor: number; orders: number }
               <span className="bg-emerald-500" style={{ width: `${Math.min(100, (cashMinor / putIn) * 100)}%` }} />
             </div>
           )}
+          </div>
+          </div>
 
           {fresh.length > 0 && (
             <button
@@ -756,6 +849,88 @@ export function KotakCard({ today }: { today?: { minor: number; orders: number }
               </Button>
             </div>
           )}
+
+          <ExplainSheet
+            {...howValue.props}
+            title="Your Kotak Neo account"
+            description="What the account is worth now: the shares you hold at their last price, plus the cash left to trade. Tap a stock for its page."
+            sections={[
+              { title: "Shares now", rows: nowRows, totalMinor: nowMinor, empty: "No shares held." },
+              { title: "Cash", rows: [cashRow] },
+            ]}
+            steps={[
+              { label: "Shares now", amountMinor: nowMinor },
+              { label: "Cash left", amountMinor: cashMinor, op: "+" },
+              { label: "Account value", amountMinor: accountMinor, op: "=" },
+            ]}
+          />
+          <ExplainSheet
+            {...howGain.props}
+            signed
+            title="How the account is doing"
+            description="What's in it at cost (cash left, plus what you paid for the shares you hold) against what it's worth now. Only Kotak's own figures count, so entries filed in the app can't change it."
+            sections={[{ title: "Change on each stock", rows: changeRows, totalMinor: nowMinor - costMinor, empty: "No shares held." }]}
+            steps={[
+              { label: "Shares at cost", amountMinor: costMinor },
+              { label: "Cash left", amountMinor: cashMinor, op: "+" },
+              { label: "At cost", amountMinor: putIn, op: "=" },
+              { label: "Change on the shares", amountMinor: Math.abs(gainMinor), op: gainMinor >= 0 ? "+" : "−" },
+              { label: "Account value", amountMinor: accountMinor, op: "=" },
+            ]}
+          />
+          <ExplainSheet
+            {...howCost.props}
+            title="Shares at cost"
+            description="What you paid for the shares you hold: today's buys still open, and holdings from before at Kotak's average price."
+            sections={[{ title: stocksLabel, rows: costRows, totalMinor: costMinor, empty: "No shares held." }]}
+            steps={[{ label: "Shares at cost", amountMinor: costMinor, op: "=" }]}
+          />
+          <ExplainSheet
+            {...howNow.props}
+            title="Shares now"
+            description="Each stock at its last price (or the last close, when the market's shut and no price came in), times what you hold."
+            sections={[{ title: stocksLabel, rows: nowRows, totalMinor: nowMinor, empty: "No shares held." }]}
+            steps={[
+              { label: "Shares at cost", amountMinor: costMinor },
+              { label: nowMinor >= costMinor ? "Gained" : "Lost", amountMinor: Math.abs(nowMinor - costMinor), op: nowMinor >= costMinor ? "+" : "−" },
+              { label: "Shares now", amountMinor: nowMinor, op: "=" },
+            ]}
+          />
+          <ExplainSheet
+            {...howCash.props}
+            title="Cash left"
+            description="Kotak's figure for what you can trade with now: cash and collateral, less what open orders and positions are using."
+            sections={[
+              {
+                title: "From Kotak",
+                rows: [
+                  cashRow,
+                  ...(todays.funds?.marginUsedMinor ? [{ label: "Margin in use", note: "held for open orders and positions", amountMinor: todays.funds.marginUsedMinor, picture: "stocks" as const }] : []),
+                  ...(todays.funds?.collateralMinor ? [{ label: "Collateral", note: "pledged shares counted as margin", amountMinor: todays.funds.collateralMinor, picture: "stocks" as const }] : []),
+                  ...(todays.funds?.payInMinor ? [{ label: "Added today", amountMinor: todays.funds.payInMinor, picture: "bank" as const }] : []),
+                  ...(todays.funds?.payOutMinor ? [{ label: "Taken out today", amountMinor: todays.funds.payOutMinor, picture: "bank" as const }] : []),
+                ],
+                totalMinor: cashMinor,
+              },
+            ]}
+            steps={[{ label: "Cash left to trade", amountMinor: cashMinor, op: "=" }]}
+          />
+          <ExplainSheet
+            {...howToday.props}
+            signed
+            title="Today's P&L"
+            description={
+              today
+                ? "As on the Positions tab: what today's orders booked after charges, plus open positions at the last price."
+                : "What Kotak shows as booked today on each position, before charges."
+            }
+            sections={[
+              today
+                ? { title: "By stock", rows: (today.lines ?? []).map((l) => ({ ...l, picture: "stocks" as const })), totalMinor: today.minor, empty: "No trades today." }
+                : { title: "By position", rows: todays.positions.filter((p) => p.realizedMinor !== 0).map((p) => ({ label: p.symbol, note: `${p.product} · ${p.market}`, amountMinor: p.realizedMinor, picture: "stocks" as const })), totalMinor: booked, empty: "Nothing booked today." },
+            ]}
+            steps={[{ label: "Today's P&L", amountMinor: today ? today.minor : booked, op: "=" }]}
+          />
         </>
       ) : (
         <p className="mt-2 text-sm text-muted-foreground">Sync once to see your account here. After that it keeps itself up to date.</p>
@@ -767,11 +942,16 @@ export function KotakCard({ today }: { today?: { minor: number; orders: number }
 }
 
 /** A figure under the summary's line, as on Home: a small label, the amount, and a note. */
-function Metric({ label, value, sub, toneMinor }: { label: string; value: string; sub?: string; toneMinor?: number }) {
+function Metric({ label, value, sub, toneMinor, onHow }: { label: string; value: string; sub?: string; toneMinor?: number; onHow?: () => void }) {
   const tone = toneMinor === undefined || toneMinor === 0 ? "" : toneMinor > 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400";
   return (
-    <div className="min-w-0">
-      <dt className="truncate text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">{label}</dt>
+    <div className="relative min-w-0">
+      {onHow && (
+        <span className="absolute -top-1 right-0 z-10">
+          <HowIcon onClick={onHow} label={label} />
+        </span>
+      )}
+      <dt className="truncate pr-5 text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">{label}</dt>
       <dd className={cn("mt-1 truncate text-lg font-semibold leading-none tracking-tight tabular-nums", tone)}>{value}</dd>
       {sub && <dd className={cn("mt-1 truncate text-xs", tone || "text-muted-foreground")}>{sub}</dd>}
     </div>
