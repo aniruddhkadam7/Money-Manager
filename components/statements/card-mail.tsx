@@ -13,6 +13,7 @@ import { CARD_ALERT_NOTE, NO_DIGITS, alertsCsv, cardAccount, gmailImportName } f
 import { useFinance } from "../finance-provider";
 import { recordAvailable } from "@/lib/card-mail/available";
 import { useStatements } from "./statements-provider";
+import { useToast } from "../toast";
 import { AccountLogo } from "../account-logo";
 import { needsDecision } from "@/lib/statements/pipeline";
 
@@ -230,6 +231,7 @@ export function CardMailPanel() {
   const s = useCardMail();
   const router = useRouter();
   const pathname = usePathname();
+  const toast = useToast();
   const [cards, setCards] = useState<Record<string, string>>(() => readJson(CARDS_KEY, {}));
   const [undoing, setUndoing] = useState(false);
   const creditCards = f.book.accounts.filter((a) => a.type === "credit_card");
@@ -242,6 +244,9 @@ export function CardMailPanel() {
 
   const checkNow = async () => {
     const made = await checkMail(f, statements);
+    // Say so when the mail had nothing new, so a check that found nothing doesn't look like it did nothing.
+    const nothingNew = !state.error && state.last?.found === 0;
+    if (nothingNew) toast.show({ message: made.length ? "No new card spends · opening the ones waiting" : "No new card spends" });
     if (made.length) router.push(`${pathname}?import=${made[0]}`);
   };
 
@@ -281,7 +286,11 @@ export function CardMailPanel() {
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold sm:text-base">{card?.name ?? "Credit card"} · Gmail</h2>
           <p className="truncate text-xs text-muted-foreground">
-            {s.running ? "Checking…" : checkedAt ? `Checked ${new Date(checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · every hour` : "Checks every hour"}
+            {s.running
+              ? "Checking…"
+              : checkedAt
+                ? `Checked ${new Date(checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · ${s.last?.found === 0 && !waitingLines ? "nothing new" : "every hour"}`
+                : "Checks every hour"}
           </p>
         </div>
         {waitingLines > 0 && (
