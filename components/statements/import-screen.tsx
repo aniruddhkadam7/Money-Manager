@@ -10,6 +10,7 @@ import { ImportDetail, STATUS_STYLE, STATUS_TEXT } from "./import-detail";
 import { useFinance } from "../finance-provider";
 import { useStatements } from "./statements-provider";
 import { UploadPanel } from "./upload-panel";
+import { CardMailPanel } from "./card-mail";
 import { cn } from "@/lib/utils";
 import { PageTitle } from "../page-title";
 
@@ -43,6 +44,7 @@ function Screen() {
       <PageTitle>Import statement</PageTitle>
       {statements.saveError && <p className="text-sm text-destructive">{statements.saveError}</p>}
       <UploadPanel onDone={open} />
+      <CardMailPanel />
 
       {statements.imports.length > 0 && (() => {
         const accountOf = (i: { accountId: string }) => finance.book.accounts.find((a) => a.id === i.accountId);

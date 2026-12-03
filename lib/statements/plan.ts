@@ -7,6 +7,8 @@ import { STATEMENT_ACCOUNT_TYPES, type Book, type EventDraft, type EventSource }
 import { cashEffects } from "./match";
 import { isDirectionCompatible } from "./rules";
 import { PERSON_EVENTS, SUPPORTED_EVENT_TYPES, type Classification, type ImportRecord, type StatementRow } from "./types";
+import { CARD_ALERT_NOTE, isGmailImport } from "@/lib/card-mail/parse";
+import { SALARY_CATEGORY, looksLikeBankCode, usualParty } from "@/lib/finance/usual-party";
 
 export interface PlanContext {
   expenseCategories: Category[];
@@ -52,6 +54,8 @@ export function draftFor(row: StatementRow, c: Classification, ctx: PlanContext,
   const base = {
     date: row.transactionDate,
     description: (c.merchant || row.normalized.counterparty || row.normalizedDescription || row.rawDescription).slice(0, 120),
+    // Your reason for the line, typed in the review.
+    ...(row.note?.trim() ? { note: row.note.trim().slice(0, 300) } : {}),
   };
   const amountMinor = row.amountMinor;
   const accountId = row.accountId;
@@ -75,9 +79,14 @@ export function draftFor(row: StatementRow, c: Classification, ctx: PlanContext,
     case "EXPENSE":
       draft = { type: "expense", ...base, accountId, amountMinor, categoryId: resolveCategoryId(ctx, "expense", c.category) };
       break;
-    case "INCOME":
-      draft = { type: "income", ...base, accountId, amountMinor, categoryId: resolveCategoryId(ctx, "income", c.category) };
+    case "INCOME": {
+      const categoryId = resolveCategoryId(ctx, "income", c.category);
+      // A bank's code for the payer ("Ernst Hsbc01100") gives way to the name you use for them ("EY" for Salary).
+      const usual = categoryId === SALARY_CATEGORY && looksLikeBankCode(base.description) ? usualParty(book, "income", categoryId) : null;
+      const description = usual && !looksLikeBankCode(usual) ? usual : base.description;
+      draft = { type: "income", ...base, description, accountId, amountMinor, categoryId };
       break;
+    }
     case "TRANSFER":
       draft =
         row.direction === "debit"
@@ -153,6 +162,30 @@ export type CommitResult = { ok: true; book: Book; outcomes: CommitOutcome[] } |
  * the app uses. Either every line lands or none does: any failure returns the reasons and the
  * original book is untouched. Balances are never edited; they follow from the entries.
  */
+/**
+ * A card alert email names the payee only in part ("Zom"); the month's statement names them in full ("Zomato Ltd").
+ * When a statement line is linked to an entry made from an alert, the entry takes the statement's name, so its logo,
+ * party and rules follow, and the statement's category when the entry was left as Other. Anything you chose stays.
+ */
+function improveAlertEntry(book: Book, eventId: string, row: StatementRow, ctx: PlanContext, record: Pick<ImportRecord, "filename">, now: string): Book {
+  if (isGmailImport(record.filename)) return book;
+  const e = book.events.find((x) => x.id === eventId);
+  if (!e) return book;
+  const fromStatements = (e.sources ?? []).filter((x) => x.kind === "statement" && x.importId !== row.importId);
+  const fromAlert = e.note?.startsWith(CARD_ALERT_NOTE) || (fromStatements.length > 0 && fromStatements.every((x) => isGmailImport(x.filename)));
+  if (!fromAlert) return book;
+  const c = row.classification;
+  const name = (c?.merchant || row.normalized.counterparty || "").trim();
+  const changes: Record<string, unknown> = {};
+  if (name && name !== e.description) changes.description = name.slice(0, 120);
+  if (e.type === "expense" && e.categoryId === "other" && c?.eventType === "EXPENSE" && c.category) {
+    const id = resolveCategoryId(ctx, "expense", c.category);
+    if (id !== "other") changes.categoryId = id;
+  }
+  if (!Object.keys(changes).length) return book;
+  return { ...book, events: book.events.map((x) => (x.id === eventId ? ({ ...x, ...changes, updatedAt: now } as typeof x) : x)) };
+}
+
 export function buildCommit(book: Book, record: Pick<ImportRecord, "id" | "filename" | "accountId">, rows: StatementRow[], ctx: PlanContext, clock: ops.Clock = ops.systemClock): CommitResult {
   const account = book.accounts.find((a) => a.id === record.accountId);
   if (!account) return { ok: false, failures: [{ message: "The account for this statement no longer exists." }] };
@@ -200,7 +233,7 @@ export function buildCommit(book: Book, record: Pick<ImportRecord, "id" | "filen
     if (existingId) {
       const linked = ops.linkSource(working, existingId, sourceFor(row, "matched"));
       if (linked.ok) {
-        working = linked.value;
+        working = improveAlertEntry(linked.value, existingId, row, ctx, record, clock.now());
         outcomes.push({ rowId: row.id, eventId: existingId, role: "matched" });
         continue;
       }
@@ -227,7 +260,7 @@ export function buildCommit(book: Book, record: Pick<ImportRecord, "id" | "filen
       failures.push({ rowId: row.id, message: `Line ${row.index + 1}: the matching entry no longer exists.` });
       continue;
     }
-    working = linked.value;
+    working = improveAlertEntry(linked.value, row.eventId, row, ctx, record, clock.now());
     outcomes.push({ rowId: row.id, eventId: row.eventId, role: "matched" });
   }
 

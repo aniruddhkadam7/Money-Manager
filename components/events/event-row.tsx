@@ -1,5 +1,6 @@
 "use client";
 
+import { PaymentChip, paymentKindOf, withoutMethod } from "./payment-chip";
 import { Copy, Info, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatDayMonth, formatDisplayDate } from "@/lib/domain/dates";
@@ -60,6 +61,9 @@ export function EventRow({ event, onOpen }: { event: FinancialEvent; /** Tapping
   const payee = describer.title(event);
   const reason = event.note?.trim();
   const title = reason || payee;
+  // How it was paid, as a coloured chip (Credit card UPI, UPI, NEFT…); the line then names only the account.
+  const paidWith = "accountId" in event ? paymentKindOf(event, book.accounts.find((a) => a.id === event.accountId)) : null;
+  const sub = describer.subtitle(event);
 
   return (
     <li className="flex items-center gap-0.5 pr-1 transition-colors hover:bg-muted/50 sm:gap-1 sm:pr-3">
@@ -74,8 +78,9 @@ export function EventRow({ event, onOpen }: { event: FinancialEvent; /** Tapping
         <div className="min-w-0 flex-1">
           <p className="break-words font-medium leading-snug">{title}</p>
           <p className="truncate text-sm text-muted-foreground">
+            {paidWith && <PaymentChip kind={paidWith} className="mr-1.5" />}
             {reason && <>{payee} · </>}
-            {event.date.slice(0, 4) === today.slice(0, 4) ? formatDayMonth(event.date) : formatDisplayDate(event.date)} · {describer.subtitle(event)}
+            {event.date.slice(0, 4) === today.slice(0, 4) ? formatDayMonth(event.date) : formatDisplayDate(event.date)} · {paidWith ? withoutMethod(sub) : sub}
           </p>
           {refunded > 0 && (
             <p className="mt-0.5 text-xs font-medium text-emerald-700">

@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { aiAvailable } from "@/lib/statements/ai";
 import { browserOcr, browserOcrImage, loadPdfjs } from "@/lib/statements/browser";
 import {
-  AUTO_ACCOUNT, BANK_READING_VERSION, acceptAllFlagged, recheckCardImports, correctBank, discardImport, failedImport, markFailures, markImported, forgetImport, processStatement, readiness, reclassifyWaiting, rereadBank, resolveRow, setOverride,
+  AUTO_ACCOUNT, BANK_READING_VERSION, acceptAllFlagged, recheckCardImports, correctBank, discardImport, failedImport, markFailures, markImported, forgetImport, processStatement, readiness, reclassifyWaiting, rereadBank, resolveRow, setAsideAlertsCoveredBy, setOverride, setRowNote,
   type Decision, type Progress, type Readiness,
 } from "@/lib/statements/pipeline";
 import { buildCommit, type CommitFailure } from "@/lib/statements/plan";
@@ -43,6 +43,8 @@ interface StatementsContextValue {
   /** Re-reads this statement's waiting lines with the latest rules. */
   recheck: (importId: string) => { changed: number; settled: number; hardToRead: number };
   setReconciliationOverride: (importId: string, override: boolean) => void;
+  /** Your reason for a line, saved as the entry's note when it is imported. */
+  setNote: (rowId: string, note: string) => void;
   commit: (importId: string) => Promise<CommitOutcomeResult>;
   discard: (importId: string) => void;
   /** Takes an import back out of your records entirely, so the file can be imported again (into the right account). */
@@ -314,6 +316,7 @@ export function StatementsProvider({ children, repository = repo }: { children: 
       },
       acceptAllFlagged: (importId) => apply(acceptAllFlagged(storeRef.current, importId, { book: finance.getBook(), now: nowISO() }).store),
       setReconciliationOverride: (importId, override) => apply(setOverride(storeRef.current, importId, override)),
+      setNote: (rowId, note) => apply(setRowNote(storeRef.current, rowId, note)),
       discard: (importId) => {
         void deleteStatementFile(importId);
         apply(discardImport(storeRef.current, importId));
@@ -351,7 +354,8 @@ export function StatementsProvider({ children, repository = repo }: { children: 
         // Entries first, then the import record. If the second save fails, the first is undone.
         const saved = await finance.commitBook(built.book);
         if (!saved.ok) return { ok: false, message: saved.message, failures: [] };
-        const next = markImported(current, importId, built.outcomes, nowISO());
+        // A card statement is the final word for its period: Gmail lines still waiting for those days are set aside.
+        const next = setAsideAlertsCoveredBy(markImported(current, importId, built.outcomes, nowISO()), record, nowISO());
         if (!(await persist(next))) {
           await finance.commitBook(previousBook);
           return { ok: false, message: "Couldn't record the import in this browser, so it was rolled back. Nothing was changed.", failures: [] };

@@ -49,3 +49,11 @@ export function paymentMethodOf(e: FinancialEvent, account: Pick<Account, "type"
   if (account?.type === "cash") return "Cash";
   return null;
 }
+
+/**
+ * Paid by UPI from a credit card (RuPay on UPI): the card's own line says UPI ("UPI-K-320424159072-ZOM"). Shown
+ * apart from bank UPI, since it's spending on credit, not money leaving the bank.
+ */
+export function isCardUpi(e: FinancialEvent, account: Pick<Account, "type"> | undefined): boolean {
+  return account?.type === "credit_card" && (e.sources ?? []).some((s) => methodFromNarration(s.narration) === "UPI");
+}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowRight, Check, Equal, EqualNot, Sparkles, X } from "lucide-react";
+import { ArrowRight, Check, Equal, EqualNot, NotebookPen, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -18,6 +18,7 @@ import { describeClassification, EVENT_LABEL, optionsFor, signedAmount, SOURCE_L
 import { CategorySelect, CounterAccountSelect } from "./pickers";
 import { useStatements } from "./statements-provider";
 import { ViewInStatement } from "./source-viewer";
+import { PolishNoteButton } from "../polish-note-button";
 
 /** Which extra answers each choice needs before it can become an entry. */
 export function needs(type: StatementEventType, direction: StatementRow["direction"]) {
@@ -207,19 +208,19 @@ export function ReviewCard({ row, siblings, compact = false, onDone }: { row: St
   const fieldsOk = picking && n ? (!n.person || form.person.trim()) && (!n.category || form.category) && (!n.account || form.account) && (!n.holding || form.holding.trim()) : false;
 
   return (
-    <div className={cn("glass rounded-2xl border p-4", row.status === "possible_duplicate" && "border-amber-300")} data-testid="review-card" data-row={row.id}>
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+    <div className={cn("glass rounded-xl border px-3 py-2.5", row.status === "possible_duplicate" && "border-amber-300")} data-testid="review-card" data-row={row.id}>
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <div className="text-xs text-muted-foreground">
-            {formatWeekdayDate(row.transactionDate)} · line {row.index + 1}
+          {/* The bank's own text stays a hover away (and in View in statement); the card shows who and when. */}
+          <div className="truncate text-sm font-medium" title={row.rawDescription}>{row.normalized.counterparty || row.rawDescription}</div>
+          <div className="truncate text-[11px] leading-snug text-muted-foreground">
+            {formatWeekdayDate(row.transactionDate)}
             {row.sourcePage > 1 ? ` · page ${row.sourcePage}` : ""}
           </div>
-          <div className="mt-0.5 break-words text-sm font-medium">{row.normalized.counterparty || row.rawDescription}</div>
-          <div className="break-words font-mono text-[11px] leading-snug text-muted-foreground">{row.rawDescription}</div>
         </div>
-        <div className="flex flex-col items-end gap-1.5">
-          <div className={cn("text-lg font-semibold tabular-nums", row.direction === "credit" ? "text-emerald-700" : "text-foreground")}>{signedAmount(row.direction, row.amountMinor)}</div>
-          <ViewInStatement row={row} className="h-7 px-2 text-xs" />
+        <div className="flex shrink-0 items-center gap-1">
+          <div className={cn("text-base font-semibold tabular-nums", row.direction === "credit" ? "text-emerald-700" : "text-foreground")}>{signedAmount(row.direction, row.amountMinor)}</div>
+          <ViewInStatement row={row} className="h-7 px-1.5 text-xs" />
         </div>
       </div>
 
@@ -258,31 +259,31 @@ export function ReviewCard({ row, siblings, compact = false, onDone }: { row: St
           )}
 
           {c && !ask && (
-            <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-              <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground">
+            <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" title={c.reason}>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-1.5 py-px text-[11px] font-medium text-foreground">
                 {c.source === "ai" && <Sparkles className="size-3" />}
                 {SOURCE_LABEL[c.source]} · {Math.round(c.confidence * 100)}%
               </span>
-              <span>{c.reason}</span>
+              <span className="truncate">{c.reason}</span>
             </p>
           )}
 
-          {/* Phones: the accept button spans the card; Category and Type sit side by side, labels above. */}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          {/* Phones: the accept button and Skip on one line, Category and Type side by side under it (their values say which is which). */}
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {c && !suggestionIssue && (
-              <Button size="sm" className="max-sm:w-full" onClick={() => decide({ kind: "accept" }, c.eventType, c.category, describeClassification(c, row.direction, book.accounts))} data-testid="accept-suggestion">
+              <Button size="sm" className="h-7 px-2.5 text-xs max-sm:grow max-sm:basis-[calc(100%-2.75rem)]" onClick={() => decide({ kind: "accept" }, c.eventType, c.category, describeClassification(c, row.direction, book.accounts))} data-testid="accept-suggestion">
                 <Check /> {describeClassification(c, row.direction, book.accounts)}
               </Button>
             )}
             {!picking && c && !suggestionIssue && needs(c.eventType, row.direction).category && (
-              <div className="flex items-center gap-1.5 max-sm:basis-[calc(50%-0.25rem)] max-sm:flex-col max-sm:items-stretch max-sm:gap-0.5" data-testid="category-pick">
-                <span className="text-xs text-muted-foreground">Category</span>
+              <div className="flex items-center gap-1.5 max-sm:order-2 max-sm:min-w-0 max-sm:grow max-sm:basis-[calc(50%-0.25rem)]" data-testid="category-pick">
+                <span className="text-xs text-muted-foreground max-sm:hidden">Category</span>
                 <CategorySelect
                   names={categoryList}
                   value=""
                   placeholder={c.category ?? "Pick…"}
                   allowNew={row.direction === "debit"}
-                  className="h-8 w-44 max-sm:w-full"
+                  className="h-7 w-44 text-xs max-sm:w-full"
                   ariaLabel="Pick a category"
                   onChange={(cat) =>
                     decide(
@@ -295,10 +296,10 @@ export function ReviewCard({ row, siblings, compact = false, onDone }: { row: St
                 />
               </div>
             )}
-            <div className="flex min-w-0 items-center gap-1.5 max-sm:basis-[calc(50%-0.25rem)] max-sm:flex-col max-sm:items-stretch max-sm:gap-0.5" data-testid="type-pick">
-              <span className="text-xs text-muted-foreground">Type</span>
+            <div className="flex min-w-0 items-center gap-1.5 max-sm:order-2 max-sm:min-w-0 max-sm:grow max-sm:basis-[calc(50%-0.25rem)]" data-testid="type-pick">
+              <span className="text-xs text-muted-foreground max-sm:hidden">Type</span>
               <Select value={picking ?? ""} onValueChange={(t) => choose(t as StatementEventType)}>
-                <SelectTrigger className="h-8 w-56 max-sm:w-full" aria-label="Type">
+                <SelectTrigger className="h-7 w-56 text-xs max-sm:w-full" aria-label="Type">
                   <SelectValue placeholder={c ? EVENT_LABEL[c.eventType] : "Choose type"} />
                 </SelectTrigger>
                 <SelectContent>
@@ -311,14 +312,14 @@ export function ReviewCard({ row, siblings, compact = false, onDone }: { row: St
               </Select>
             </div>
             {picking && n?.category && (
-              <div className="flex items-center gap-1.5 max-sm:basis-[calc(50%-0.25rem)] max-sm:flex-col max-sm:items-stretch max-sm:gap-0.5" data-testid="category-inline">
-                <span className="text-xs text-muted-foreground">Category</span>
+              <div className="flex items-center gap-1.5 max-sm:order-2 max-sm:min-w-0 max-sm:grow max-sm:basis-[calc(50%-0.25rem)]" data-testid="category-inline">
+                <span className="text-xs text-muted-foreground max-sm:hidden">Category</span>
                 <CategorySelect
                   names={categoryList}
                   value={form.category}
                   placeholder="Choose"
                   allowNew={row.direction === "debit"}
-                  className="h-8 w-44 max-sm:w-full"
+                  className="h-7 w-44 text-xs max-sm:w-full"
                   ariaLabel="Category"
                   onChange={(v) => setForm({ ...form, category: v })}
                 />
@@ -329,8 +330,15 @@ export function ReviewCard({ row, siblings, compact = false, onDone }: { row: St
                 <ArrowRight /> Save
               </Button>
             )}
-            <Button size="sm" variant="ghost" className={cn("text-muted-foreground", !onDone && "ml-auto")} onClick={() => statements.resolve(row.id, { kind: "skip" })}>
-              <X /> Skip this line
+            <Button
+              size="sm"
+              variant="ghost"
+              className={cn("h-7 px-2 text-xs text-muted-foreground max-sm:order-1 max-sm:ml-0 max-sm:px-1.5", !onDone && "ml-auto")}
+              onClick={() => statements.resolve(row.id, { kind: "skip" })}
+              aria-label="Skip this line"
+              title="Skip this line"
+            >
+              <X /> <span className="max-sm:hidden">Skip this line</span>
             </Button>
             {onDone && (
               <Button size="sm" variant="ghost" className="ml-auto" onClick={onDone} data-testid="cancel-edit">
@@ -376,6 +384,7 @@ export function ReviewCard({ row, siblings, compact = false, onDone }: { row: St
               </Button>
             </div>
           )}
+          <LineNote row={row} />
           {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
         </>
       )}
@@ -384,3 +393,37 @@ export function ReviewCard({ row, siblings, compact = false, onDone }: { row: St
 }
 
 export type { Classification };
+
+/**
+ * Your reason for a line ("Goa trip dinner"), typed while reviewing it: kept with the line and saved as the entry's
+ * note when you import, so it shows under the entry and Activity search finds it.
+ */
+function LineNote({ row }: { row: StatementRow }) {
+  const statements = useStatements();
+  const [text, setText] = useState(row.note ?? "");
+  const save = () => {
+    if ((row.note ?? "") !== text) statements.setNote(row.id, text);
+  };
+  return (
+    <div className="mt-2 flex items-center gap-1.5" data-testid="line-note">
+      <NotebookPen className="size-3.5 shrink-0 text-muted-foreground" />
+      <Input
+        value={text}
+        maxLength={300}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+        placeholder="Reason (optional), e.g. Goa trip dinner"
+        aria-label="Reason for this line"
+        className="h-8 text-sm placeholder:font-light placeholder:text-muted-foreground/60"
+      />
+      <PolishNoteButton
+        value={text}
+        onPolished={(t) => {
+          setText(t);
+          statements.setNote(row.id, t);
+        }}
+      />
+    </div>
+  );
+}

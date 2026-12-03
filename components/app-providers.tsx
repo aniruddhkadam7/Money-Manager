@@ -11,6 +11,7 @@ import { StatementsProvider } from "./statements/statements-provider";
 import { ToastProvider } from "./toast";
 import { KotakAutoRecord, KotakAutoRefresh } from "./investments/kotak-sync";
 import { MarketValueProvider } from "./investments/market-value";
+import { CardMailAutoCheck } from "./statements/card-mail";
 
 const bookRepository = new LocalStorageBookRepository();
 
@@ -33,6 +34,8 @@ export function AppProviders({ children }: { children: ReactNode }) {
                 {/* Your Kotak Neo balance, kept fresh all day after the morning's sync. */}
                 <KotakAutoRefresh />
                 <KotakAutoRecord />
+                {/* Card alert emails checked once an hour: new spends wait for your review; the card's available limit updates. */}
+                <CardMailAutoCheck />
               </EventDialogProvider>
             </PersonSheetProvider>
           </ToastProvider>

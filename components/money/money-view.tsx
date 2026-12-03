@@ -1,5 +1,6 @@
 "use client";
 
+import { bankAsOf } from "@/lib/card-mail/available";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { PictureIcon } from "../picture-icon";
@@ -410,7 +411,9 @@ export function MoneyView() {
                       usage
                         ? usage.dueMinor > 0
                           ? `${formatRupees(usage.dueMinor)} due${usage.dueDate ? ` by ${formatDisplayDate(usage.dueDate)}` : ""}`
-                          : `${formatRupees(usage.usedMinor)} used of ${formatRupees(usage.limitMinor)}`
+                          : usage.bank
+                            ? `As per bank, ${bankAsOf(usage.bank.at)}`
+                            : `${formatRupees(usage.usedMinor)} used of ${formatRupees(usage.limitMinor)}`
                         : account.type === "loan" && account.loanTerms
                           ? `Loan · EMI ${formatRupees(emiOf(account.loanTerms))} · ${account.loanTerms.annualRateBps / 100}%`
                           : isBrokerAccount(account)

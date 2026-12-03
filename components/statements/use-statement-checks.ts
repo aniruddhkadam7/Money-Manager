@@ -10,6 +10,7 @@ import { useMarketMarks } from "../investments/market-value";
 import { anchorGaps, applyAnchorGaps, statementBalanceAt, statementClosing, type AnchorGap } from "@/lib/finance/statement-anchor";
 import { useFinance } from "../finance-provider";
 import { useStatements } from "./statements-provider";
+import { availableNow, useBankAvailable, type BankAvailable } from "@/lib/card-mail/available";
 
 /** An account's latest statement, and what the app says the account held on its last day. */
 export interface StatementCheck {
@@ -134,18 +135,22 @@ export function useBalances(): { state: FinancialState; gaps: AnchorGap[] } {
 }
 
 /**
- * A card's place against its limit, from its statements: `availableMinor` is what's left to spend (the limit,
- * ₹60,000 unless set, less the unpaid bill and what's been spent since its statement).
+ * A card's place against its limit, from its statements: `availableMinor` is what's left to spend. When the bank's
+ * alert emails have said it ("available credit limit"), that's the figure, as of `bank.at` (with anything you've
+ * recorded since); otherwise the limit, ₹60,000 unless set, less the unpaid bill and what's been spent since.
  */
-export function useCardUsage(): (account: Account, balanceMinor: number) => CardUsage & { limitMinor: number; availableMinor: number } {
-  const { book } = useFinance();
+export function useCardUsage(): (account: Account, balanceMinor: number) => CardUsage & { limitMinor: number; availableMinor: number; bank?: BankAvailable } {
+  const { book, ledger } = useFinance();
   const { imports } = useStatements();
+  const fromBank = useBankAvailable();
   return useMemo(
     () => (account: Account, balanceMinor: number) => {
       const usage = cardUsage(book, account.id, cardStatementBills(imports, account.id), balanceMinor);
       const limitMinor = account.creditLimitMinor ?? DEFAULT_CARD_LIMIT_MINOR;
+      const bank = fromBank[account.id];
+      if (bank) return { ...usage, limitMinor, availableMinor: availableNow(bank, book, ledger, account.id), bank };
       return { ...usage, limitMinor, availableMinor: limitMinor - usage.usedMinor };
     },
-    [book, imports],
+    [book, ledger, imports, fromBank],
   );
 }

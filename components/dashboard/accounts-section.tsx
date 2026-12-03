@@ -1,5 +1,6 @@
 "use client";
 
+import { bankAsOf } from "@/lib/card-mail/available";
 import { isBrokerAccount } from "@/lib/brokers/broker-account";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
@@ -75,9 +76,11 @@ export function AccountsSection({ book, state }: { book: Book; state: FinancialS
               : usage
                 ? usage.dueMinor > 0
                   ? `${formatCompactINR(usage.dueMinor)} due${usage.dueDate ? ` ${formatDayMonth(usage.dueDate)}` : ""}`
-                  : usage.usedMinor > 0
-                    ? `Available · ${formatCompactINR(usage.usedMinor)} used`
-                    : "Available"
+                  : usage.bank
+                    ? `Available · bank, ${bankAsOf(usage.bank.at)}`
+                    : usage.usedMinor > 0
+                      ? `Available · ${formatCompactINR(usage.usedMinor)} used`
+                      : "Available"
                 : noStartingCash
                   ? "Set starting cash"
                   : isBrokerAccount(account)

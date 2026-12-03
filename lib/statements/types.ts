@@ -228,6 +228,8 @@ export interface StatementRow {
   classification?: Classification;
   match?: RowMatch;
   decision?: { by: "auto" | "user"; at: string; note?: string };
+  /** Your reason for this line, in your own words ("Goa trip dinner"): saved as the entry's note when imported. */
+  note?: string;
   /** Event created from (or matched to) this line. */
   eventId?: string;
   error?: string;

@@ -1,7 +1,7 @@
 import { shield } from "../privacy";
 import { brandFor } from "./brands";
 import { idOf } from "./engine";
-import { paymentMethodOf } from "./payment-method";
+import { isCardUpi, paymentMethodOf } from "./payment-method";
 import { isAssetAccount, type Account, type Book, type FinancialEvent, type LedgerEntry } from "./types";
 
 /**
@@ -53,6 +53,8 @@ export function makeDescriber(book: Book, categoryName: (id: string) => string):
   const via = (e: FinancialEvent, id: string, word: "from" | "into") => {
     const account = accounts.get(id);
     const method = paymentMethodOf(e, account);
+    // UPI on a credit card (RuPay) says so: "UPI from Kotak Credit Card".
+    if (isCardUpi(e, account)) return `UPI ${word} ${acct(id)}`;
     if (!method || account?.type === "credit_card" || account?.type === "cash") return `${word} ${acct(id)}`;
     return `${method} ${word} ${acct(id)}`;
   };

@@ -20,6 +20,11 @@ export interface CalendarDay {
   debtOutMinor: number;
   /** Money that came in on debts: borrowing, being paid back, a loan paid out to you. */
   debtInMinor: number;
+  /**
+   * What was charged to credit cards that day for purchases (shown apart: it's spent, but paid later with the bill).
+   * Part of the day's spending, not on top of it.
+   */
+  cardSpentMinor: number;
 }
 
 /** What an entry moved on debts: out (paying back, lending, EMI principal) or in (borrowing, repaid, a loan). */
@@ -60,9 +65,15 @@ export function calendarMonth(book: Book, ledger: Ledger, ym: string): CalendarD
 
   const counts = new Map<string, number>();
   const debts = new Map<string, { out: number; in: number }>();
+  const cardSpent = new Map<string, number>();
+  const cards = new Set(book.accounts.filter((a) => a.type === "credit_card").map((a) => a.id));
   for (const e of book.events) {
     if (e.date < start || e.date > end) continue;
     counts.set(e.date, (counts.get(e.date) ?? 0) + 1);
+    if ((e.type === "expense" || e.type === "split_expense" || e.type === "reimbursable_expense") && cards.has(e.accountId)) {
+      const charged = e.type === "split_expense" ? e.totalMinor : e.amountMinor;
+      cardSpent.set(e.date, (cardSpent.get(e.date) ?? 0) + charged);
+    }
     const m = debtMoney(e);
     if (m.out || m.in) {
       const d = debts.get(e.date) ?? { out: 0, in: 0 };
@@ -83,6 +94,7 @@ export function calendarMonth(book: Book, ledger: Ledger, ym: string): CalendarD
       entryCount,
       debtOutMinor: debts.get(date)?.out ?? 0,
       debtInMinor: debts.get(date)?.in ?? 0,
+      cardSpentMinor: cardSpent.get(date) ?? 0,
     });
   }
   return weeks;

@@ -1,5 +1,6 @@
 "use client";
 
+import { bankAsOf } from "@/lib/card-mail/available";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -144,7 +145,7 @@ export function AccountView() {
           <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
             <Fig label="Due" value={usage.dueMinor > 0 ? rs(usage.dueMinor) : "Nothing"} hint={usage.dueDate ? `by ${formatDisplayDate(usage.dueDate)}` : undefined} />
             <Fig label="Limit" value={rs(usage.limitMinor)} />
-            <Fig label="Available" value={rs(usage.availableMinor)} />
+            <Fig label="Available" value={rs(usage.availableMinor)} hint={usage.bank ? `Bank, ${bankAsOf(usage.bank.at)}` : undefined} />
           </dl>
         )}
         <div className="mt-4 flex flex-wrap gap-2">

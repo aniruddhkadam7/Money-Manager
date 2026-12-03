@@ -87,7 +87,7 @@ export const BRANDS: Brand[] = [
   b("cred", "CRED", "cred.club", /dreamplug|cred club|cred\.club|(?<!via )\bcred\b/, false),
   // Employers and companies that pay you or reimburse you.
   // "EY" only on its own (or EY LLP / GDS / India): a bank line like "PAN EY TEA STALL" is not EY.
-  b("ey", "EY", "ey.com", /^\s*ey(\s+(llp|gds|india|global|services))?\s*$|ernst\s*(&|and)?\s*young/, false),
+  b("ey", "EY", "ey.com", /^\s*ey(\s+(llp|gds|india|global|services))?\s*$|ernst\s*(&|and)?\s*young|\bernst\s+hsbc/, false),
 ];
 
 /** Services found by name in any text (a description, a bank narration). Subscriptions win over plain shops. */

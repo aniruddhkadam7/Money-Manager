@@ -1,5 +1,6 @@
 "use client";
 
+import { SALARY_CATEGORY, looksLikeBankCode, usualParty } from "@/lib/finance/usual-party";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, ChevronDown, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -460,6 +461,13 @@ export function EventForm({
                   aria-pressed={selected}
                   onClick={() => {
                     set("categoryId", c.id);
+                    // Income: fill in who it's usually from for this category (your employer for Salary), unless
+                    // you've typed a name yourself. A bank's code ("Ernst Hsbc01100") gives way.
+                    if (type === "income" && c.id === SALARY_CATEGORY) {
+                      const who = usualParty(f.book, "income", c.id, editing?.id);
+                      const now = values.description.trim();
+                      if (who && who !== now && (!now || looksLikeBankCode(now))) set("description", who);
+                    }
                     closeCategoryPicker();
                   }}
                   className={`flex h-12 items-center justify-center gap-1.5 px-1 text-xs font-medium transition-colors sm:text-sm ${

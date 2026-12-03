@@ -7,6 +7,9 @@ describe("recognising companies in names", () => {
     expect(brandFor("EY")?.slug).toBe("ey");
     expect(brandFor("EY LLP")?.slug).toBe("ey");
     expect(brandFor("NEFT HSBCN28094676728 ERNST YOUNG LLP HS")?.slug).toBe("ey");
+    // The bank cuts "Ernst & Young" (paid from its HSBC account) down to "ERNST HSBC01100".
+    expect(brandFor("Ernst Hsbc01100")?.slug).toBe("ey");
+    expect(brandFor("Max Ernst gallery")?.slug).not.toBe("ey");
     expect(brandFor("PAN EY TEA STALL Restaurants")?.slug).not.toBe("ey");
     expect(brandFor("Pandey Stores")).toBeNull();
   });

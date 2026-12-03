@@ -1,4 +1,5 @@
 import type { Book } from "./types";
+import { isGmailImport } from "@/lib/card-mail/parse";
 
 /** One card statement's bill, exactly as printed on it. */
 export interface CardStatementInfo {
@@ -28,6 +29,7 @@ type StatementBill = { statementDate?: string; dueDate?: string; totalDueMinor?:
 /** An uploaded card statement: the period it covers and the bill read from it. */
 export interface CardStatementSource {
   accountId?: string;
+  filename?: string;
   status?: string;
   periodStart?: string;
   periodEnd?: string;
@@ -45,7 +47,8 @@ const addDays = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00
  * (another date on the page was read), the period's last day is used, so each statement keeps its own place.
  */
 export function cardStatementBills(imports: CardStatementSource[], cardId: string): StatementBill[] {
-  const statements = imports.filter((i) => i.accountId === cardId && i.status !== "FAILED");
+  // Card alerts read from Gmail are reviewed like a statement, but aren't one: they carry no bill.
+  const statements = imports.filter((i) => i.accountId === cardId && i.status !== "FAILED" && !isGmailImport(i.filename));
   const periodsOn = new Map<string, Set<string>>();
   for (const i of statements) {
     const d = i.cardBill?.statementDate;

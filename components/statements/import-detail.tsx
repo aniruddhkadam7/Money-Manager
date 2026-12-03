@@ -1,5 +1,6 @@
 "use client";
 
+import { isGmailImport } from "@/lib/card-mail/parse";
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, ChevronDown, FileText, Loader2, Pencil, ScanText, ShieldAlert, ShieldCheck, Sparkles, Trash2, TriangleAlert, Undo2 } from "lucide-react";
@@ -22,6 +23,7 @@ import { useToast } from "../toast";
 import { describeClassification, signedAmount, SOURCE_LABEL, STATUS_LABEL } from "./labels";
 import { BulkApply, DEFAULT_FILTERS, filtersActive, lineMatches, PartyRanking, rankParties, type PartyFilters } from "./party-filter";
 import { ReviewCard } from "./review-card";
+import { AlertsNotOnStatement } from "./alerts-not-on-statement";
 import { useStatements, type CommitOutcomeResult } from "./statements-provider";
 import { ViewInStatement } from "./source-viewer";
 import { useSessionState } from "@/lib/use-session-state";
@@ -289,6 +291,8 @@ export function ImportDetail({ importId, onBack }: { importId: string; onBack: (
   const ready = statements.readinessOf(importId);
   const imported = record.status === "IMPORTED";
   const recon = record.reconciliation;
+  // Spends read from the card's alert emails: no balances to add up (the month's statement checks the totals).
+  const fromGmail = isGmailImport(record.filename);
 
   const review = rows.filter(needsDecision);
   const flagged = rows.filter((r) => r.status === "auto_flagged");
@@ -453,7 +457,20 @@ export function ImportDetail({ importId, onBack }: { importId: string; onBack: (
         </Card>
       )}
 
-      {recon && (
+      {fromGmail && (
+        <Card className="p-4" data-testid="gmail-import">
+          <h2 className="text-base font-semibold">From your card alert emails</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {rows.length} {rows.length === 1 ? "spend" : "spends"} · {formatRupees(recon?.totalDebitsMinor ?? 0)}. Choose what each was, then Import. The card
+            statement confirms them later.
+          </p>
+        </Card>
+      )}
+
+      {/* A card statement: alert entries in its period that none of its lines matches, to remove or keep. */}
+      {!fromGmail && account?.type === "credit_card" && <AlertsNotOnStatement record={record} rows={rows} />}
+
+      {recon && !fromGmail && (
         <Card className={cn("p-4", !recon.ok && "border-amber-300")} data-testid="reconciliation" data-ok={recon.ok}>
           <div className="flex flex-wrap items-center gap-2">
             {recon.ok ? <ShieldCheck className="size-5 text-emerald-600" /> : <ShieldAlert className="size-5 text-amber-600" />}

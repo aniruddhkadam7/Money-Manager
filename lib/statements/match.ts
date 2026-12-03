@@ -1,6 +1,7 @@
 import type { Book, FinancialEvent, Ledger } from "@/lib/finance/types";
 import { daysBetween } from "./dedupe";
 import type { RowMatch, StatementRow } from "./types";
+import { CARD_ALERT_NOTE, isGmailImport } from "@/lib/card-mail/parse";
 
 /** Signed change each event made to each account's balance (+ money in, − money out). */
 export function cashEffects(ledger: Ledger): Map<string, Map<string, number>> {
@@ -71,7 +72,14 @@ export const MATCH_WINDOW_DAYS = 3;
  * statement's account, not the entry's type, so a "transfer to UPI" and a plain credit still match.
  * One line matches at most one entry, and entries already confirmed by a statement are left alone.
  */
-export function matchExistingEntries(rows: StatementRow[], book: Book, ledger: Ledger, categoryName: (id: string) => string): void {
+export function matchExistingEntries(
+  rows: StatementRow[],
+  book: Book,
+  ledger: Ledger,
+  categoryName: (id: string) => string,
+  /** The lines come from card alert emails, whose payee names are partial: card, amount and day decide. */
+  fromAlertEmails = false,
+): void {
   const effects = cashEffects(ledger);
   const applied = new Set(ledger.entries.map((e) => e.sourceId));
   const candidates: Candidate[] = [];
@@ -89,21 +97,32 @@ export function matchExistingEntries(rows: StatementRow[], book: Book, ledger: L
 
       // An entry an earlier import created is the same line again if it falls on the same day and says the same thing.
       const sameLine = fromStatement.some((x) => (x.fingerprint && x.fingerprint === row.fingerprint) || (x.narration && x.narration.replace(/\s+/g, " ").trim() === row.rawDescription.replace(/\s+/g, " ").trim()));
-      if (fromStatement.length > 0 && diff !== 0) continue;
+      // Spends read from the card's alert emails name the payee only in part ("UPI-K-…-ZOM"); the month's statement
+      // names them in full. Such an entry is this line when the card, amount and day agree.
+      // Either side may be the alert: the line (an import of alert emails) or the entry (made from one).
+      const entryFromAlerts = fromStatement.length > 0 && fromStatement.every((x) => isGmailImport(x.filename));
+      const fromAlerts = fromAlertEmails || entryFromAlerts;
+      const strict = fromStatement.length > 0 && !fromAlerts;
+      if (strict && diff !== 0) continue;
 
       const sim = textSimilarity(`${row.normalized.counterparty} ${row.normalizedDescription}`, eventText(book, e, categoryName));
       let level: 1 | 2 | 3;
+      const alertSide = fromAlerts || !!e.note?.startsWith(CARD_ALERT_NOTE);
       if (sameLine) level = 1;
-      else if (fromStatement.length > 0 && sim < 0.25) continue; // an imported entry must clearly be this line
+      else if (strict && sim < 0.25) continue; // an imported entry must clearly be this line
+      // A card alert and the statement more than a day apart: likely the same spend, but you confirm it.
+      else if (alertSide && diff > 1) level = 3;
       else if (diff <= 1 && sim >= 0.5) level = 1;
       else if (sim >= 0.25) level = 2;
+      else if (diff <= 1 && alertSide) level = 2;
       else if (diff === 0 && isGeneric(e)) level = 2;
       else level = 3;
       const when = diff ? `${diff} day(s) apart` : "on the same day";
       candidates.push({
         row,
         event: e,
-        imported: fromStatement.length > 0,
+        // An alert entry confirmed by the statement is linked to it (it was never this statement's line before).
+        imported: fromStatement.length > 0 && (!entryFromAlerts || sameLine),
         level,
         score: 0.5 + 0.3 * sim + 0.2 * (1 - diff / (MATCH_WINDOW_DAYS + 1)),
         reason:

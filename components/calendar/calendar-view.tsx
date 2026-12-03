@@ -92,8 +92,8 @@ export function CalendarBoard({ initialMonth }: { initialMonth?: string }) {
   const totals = useMemo(
     () =>
       weeks.flat().reduce(
-        (t, d) => (d.inMonth ? { income: t.income + d.incomeMinor, spent: t.spent + d.expensesMinor } : t),
-        { income: 0, spent: 0 },
+        (t, d) => (d.inMonth ? { income: t.income + d.incomeMinor, spent: t.spent + d.expensesMinor, onCard: t.onCard + d.cardSpentMinor } : t),
+        { income: 0, spent: 0, onCard: 0 },
       ),
     [weeks],
   );
@@ -190,6 +190,8 @@ export function CalendarBoard({ initialMonth }: { initialMonth?: string }) {
               <div>
                 <dt className="text-[11px] text-muted-foreground sm:text-xs">Spent</dt>
                 <dd className="text-sm font-semibold tabular-nums text-red-600 sm:text-base">{formatExactINR(totals.spent)}</dd>
+                {/* Of which charged to credit cards: spent now, paid with the bill. */}
+                {totals.onCard > 0 && <dd className="text-[10px] font-medium leading-tight text-violet-700 tabular-nums dark:text-violet-300 sm:text-[11px]">{formatCompactINR(totals.onCard)} on credit card</dd>}
               </div>
               <div>
                 <dt className="text-[11px] text-muted-foreground sm:text-xs">Left over</dt>
@@ -281,6 +283,7 @@ export function CalendarBoard({ initialMonth }: { initialMonth?: string }) {
                       {dayEvents.length} {dayEvents.length === 1 ? "entry" : "entries"}
                       {selectedDay && selectedDay.incomeMinor > 0 && <span className="text-emerald-700"> · in {formatExactINR(selectedDay.incomeMinor)}</span>}
                       {selectedDay && selectedDay.expensesMinor > 0 && <span className="text-red-600"> · spent {formatExactINR(selectedDay.expensesMinor)}</span>}
+                      {selectedDay && selectedDay.cardSpentMinor > 0 && <span className="text-violet-700 dark:text-violet-300"> · on credit card {formatExactINR(selectedDay.cardSpentMinor)}</span>}
                       {selectedDay && selectedDay.expensesMinor < 0 && <span className="text-emerald-700"> · {formatExactINR(-selectedDay.expensesMinor)} came back</span>}
                       {selectedDay && selectedDay.debtOutMinor > 0 && <span className="text-indigo-600 dark:text-indigo-300"> · paid back / lent {formatExactINR(selectedDay.debtOutMinor)}</span>}
                       {selectedDay && selectedDay.debtInMinor > 0 && <span className="text-indigo-600 dark:text-indigo-300"> · borrowed / got back {formatExactINR(selectedDay.debtInMinor)}</span>}
@@ -415,6 +418,7 @@ function DayCell({
     formatWeekdayDate(day.date),
     day.incomeMinor > 0 && `income ${formatExactINR(day.incomeMinor)}`,
     day.expensesMinor > 0 && `spent ${formatExactINR(day.expensesMinor)}`,
+    day.cardSpentMinor > 0 && `on credit card ${formatExactINR(day.cardSpentMinor)}`,
     day.expensesMinor < 0 && `${formatExactINR(-day.expensesMinor)} came back`,
     day.debtOutMinor > 0 && `paid back or lent ${formatExactINR(day.debtOutMinor)}`,
     day.debtInMinor > 0 && `borrowed or got back ${formatExactINR(day.debtInMinor)}`,
@@ -471,7 +475,7 @@ function DayCell({
       <span className={cn("mt-auto grid min-w-0 text-right text-[10px] font-medium leading-tight tabular-nums sm:text-xs", !day.inMonth && "opacity-60")}>
         {day.incomeMinor > 0 && <span className="truncate text-emerald-700">+{formatCompactINR(day.incomeMinor)}</span>}
         {day.expensesMinor > 0 && <span className="truncate text-red-600">−{formatCompactINR(day.expensesMinor)}</span>}
-        {day.expensesMinor < 0 && <span className="truncate text-emerald-700">↩{formatCompactINR(-day.expensesMinor)}</span>}
+        {day.expensesMinor < 0 && <span className="truncate text-emerald-700">{"↩︎"}{formatCompactINR(-day.expensesMinor)}</span>}
         {/* Debts: paid back or lent (out), borrowed or got back (in). Not spending or income, so in their own colour. */}
         {day.debtOutMinor > 0 && <span className="truncate text-indigo-600 dark:text-indigo-300">⇄−{formatCompactINR(day.debtOutMinor)}</span>}
         {day.debtInMinor > 0 && <span className="truncate text-indigo-600 dark:text-indigo-300">⇄+{formatCompactINR(day.debtInMinor)}</span>}

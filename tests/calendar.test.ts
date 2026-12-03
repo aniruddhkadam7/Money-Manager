@@ -107,7 +107,7 @@ describe("monthPace", () => {
 });
 
 describe("spendLevels", () => {
-  const d = (date: string, expensesMinor: number, inMonth = true) => ({ date, inMonth, incomeMinor: 0, expensesMinor, entryCount: 1, debtOutMinor: 0, debtInMinor: 0 });
+  const d = (date: string, expensesMinor: number, inMonth = true) => ({ date, inMonth, incomeMinor: 0, expensesMinor, entryCount: 1, debtOutMinor: 0, debtInMinor: 0, cardSpentMinor: 0 });
 
   it("grades days against the month, with the top set by the 90th-percentile day so one big payment doesn't wash out the rest", () => {
     const days = [...Array.from({ length: 9 }, (_, i) => d(`2026-10-0${i + 1}`, (i + 1) * 1000)), d("2026-10-10", 500000)];

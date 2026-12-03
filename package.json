@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "tsc --noEmit",
     "test": "vitest run",
-    "postinstall": "node scripts/copy-pdf-worker.mjs"
+    "postinstall": "node scripts/copy-pdf-worker.mjs",
+    "gmail:connect": "node scripts/gmail-connect.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.23",

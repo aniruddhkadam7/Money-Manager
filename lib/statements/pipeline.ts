@@ -1,3 +1,4 @@
+import { isGmailImport } from "@/lib/card-mail/parse";
 import type { Category } from "@/lib/domain/types";
 import { bankBrandFor } from "@/lib/finance/bank-logos";
 import { formatRupees } from "@/lib/finance/describe";
@@ -618,10 +619,13 @@ export async function processStatement(input: ProcessInput, env: PipelineEnv): P
   detectDuplicatesWithinStatement(rows, parsed);
   // Only earlier lines whose entry is still in your records: one deleted (or replaced) since leaves nothing to point at.
   const inBook = new Set(book.events.map((e) => e.id));
-  const previous = input.store.rows.filter((r) => r.accountId === accountId && r.importId !== importId && (!r.eventId || inBook.has(r.eventId)));
+  // A real statement isn't compared line-for-line with alert-email imports: their entries are linked (and renamed
+  // from the statement) by matchExistingEntries below.
+  const gmailImports = isGmailImport(filename) ? new Set<string>() : new Set(input.store.imports.filter((i) => isGmailImport(i.filename)).map((i) => i.id));
+  const previous = input.store.rows.filter((r) => r.accountId === accountId && r.importId !== importId && !gmailImports.has(r.importId) && (!r.eventId || inBook.has(r.eventId)));
   matchPreviousImports(rows, previous);
   const catName = (id: string) => [...categories.expenseCategories, ...categories.incomeCategories].find((c) => c.id === id)?.name ?? id;
-  matchExistingEntries(rows, book, ledger, catName);
+  matchExistingEntries(rows, book, ledger, catName, isGmailImport(filename));
   for (const r of rows) if (r.decision?.at === "") r.decision.at = now;
 
   // 5. Classify what is left (possible duplicates too, so "it's different" has an answer ready).
@@ -902,6 +906,36 @@ export function setOverride(store: ImportStoreData, importId: string, override: 
     ...store,
     imports: store.imports.map((i) => (i.id === importId ? refreshRecord({ ...i, reconciliationOverride: override }, store.rows.filter((r) => r.importId === importId)) : i)),
   };
+}
+
+/** Your reason for a line (blank clears it); it becomes the entry's note when the line is imported. */
+export function setRowNote(store: ImportStoreData, rowId: string, note: string): ImportStoreData {
+  const text = note.slice(0, 300);
+  return { ...store, rows: store.rows.map((r) => (r.id === rowId ? { ...r, note: text.trim() ? text : undefined } : r)) };
+}
+
+/** Lines of a Gmail import that are already settled: added, linked, or set aside. */
+const SETTLED: StatementRow["status"][] = ["imported", "matched_existing", "already_imported", "skipped"];
+
+/**
+ * Once a card's statement is imported it's the final word for its period: lines still waiting in that card's Gmail
+ * imports (read from alert emails) for those days are set aside, so importing them later can't add a spend twice.
+ */
+export function setAsideAlertsCoveredBy(store: ImportStoreData, statement: Pick<ImportRecord, "id" | "accountId" | "filename" | "periodStart" | "periodEnd">, now: string): ImportStoreData {
+  const { periodStart, periodEnd } = statement;
+  if (isGmailImport(statement.filename) || !periodStart || !periodEnd) return store;
+  const waiting = new Set(
+    store.imports.filter((i) => i.id !== statement.id && i.accountId === statement.accountId && isGmailImport(i.filename) && i.status !== "IMPORTED" && i.status !== "FAILED").map((i) => i.id),
+  );
+  if (!waiting.size) return store;
+  let changed = false;
+  const rows = store.rows.map((r) => {
+    if (!waiting.has(r.importId) || SETTLED.includes(r.status) || r.transactionDate < periodStart || r.transactionDate > periodEnd) return r;
+    changed = true;
+    return { ...r, status: "skipped" as const, decision: { by: "auto" as const, at: now, note: "On the card statement, which was imported" } };
+  });
+  if (!changed) return store;
+  return { ...store, rows, imports: store.imports.map((i) => (waiting.has(i.id) ? refreshRecord(i, rows.filter((r) => r.importId === i.id)) : i)) };
 }
 
 /** Records the result of a successful commit on the import and its rows. */

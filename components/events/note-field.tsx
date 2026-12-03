@@ -1,6 +1,7 @@
 "use client";
 
 import { Label } from "@/components/ui/label";
+import { PolishNoteButton } from "../polish-note-button";
 
 export const NOTE_MAX = 300;
 
@@ -14,6 +15,8 @@ export function NoteField({ id = "note", value, onChange }: { id?: string; value
       <Label htmlFor={id}>
         What for / reason <span className="font-normal text-muted-foreground">(optional)</span>
       </Label>
+      {/* ✨ beside it: the AI tidies what you typed (spelling, grammar, place and brand names), keeping every fact. */}
+      <div className="flex items-start gap-1.5">
       <textarea
         id={id}
         rows={2}
@@ -22,8 +25,10 @@ export function NoteField({ id = "note", value, onChange }: { id?: string; value
         value={value}
         onChange={(e) => onChange(e.target.value)}
         // Matches Input: 16px text on phones so iOS Safari doesn't zoom in on focus.
-        className="min-h-16 w-full min-w-0 resize-y rounded-lg border border-input bg-card px-3 py-2 text-base outline-none transition-shadow placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
+        className="min-h-16 w-full min-w-0 resize-y rounded-lg border border-input bg-card px-3 py-2 text-base outline-none transition-shadow placeholder:font-light placeholder:text-muted-foreground/60 focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
       />
+      <PolishNoteButton value={value} onPolished={onChange} className="mt-1" />
+      </div>
     </div>
   );
 }
