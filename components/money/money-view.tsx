@@ -20,7 +20,7 @@ import { useFinance } from "../finance-provider";
 import { AccountLogo, useBankHints } from "../account-logo";
 import { RangeTabs } from "../charts/primitives";
 import { PageTitle } from "../page-title";
-import { statementMatches, useBalances, useCardUsage, useStatementChecks, type StatementCheck } from "../statements/use-statement-checks";
+import { statementMatches, useAccountMasks, useBalances, useCardUsage, useStatementChecks, type StatementCheck } from "../statements/use-statement-checks";
 import { ACCOUNT_TYPE_INFO, AccountDialog, InlineAccountForm, type AddableAccountType } from "./account-dialog";
 import { PeopleList } from "./manage-lists";
 import { PersonAvatar } from "./person-photo";
@@ -609,6 +609,8 @@ function AccountRow({
   children?: ReactNode;
 }) {
   const off = statement ? !statementMatches(statement) : false;
+  // The account number's last digits, so two accounts at one bank (two Kotak accounts) are told apart.
+  const mask = useAccountMasks().get(account.id) ?? statement?.accountMask;
   return (
     <li className="px-4 py-2.5 sm:px-5 sm:py-3">
       <div className="flex items-center gap-3">
@@ -618,7 +620,10 @@ function AccountRow({
         <AccountLogo account={account} bankHint={bankHint} tile />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{account.name}</p>
+        <p className="truncate font-medium">
+          {account.name}
+          {mask && <span className="font-normal text-muted-foreground"> ••{mask}</span>}
+        </p>
         <p className="truncate text-sm text-muted-foreground">{detail}</p>
         {startingCash !== undefined && (
           <p className="mt-0.5 truncate text-xs text-amber-700" data-testid="starting-cash" title="Tap the pencil and enter how much cash you had before these entries.">

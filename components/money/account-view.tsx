@@ -22,7 +22,7 @@ import { axisLabel } from "../dashboard/chart-helpers";
 import { EventRow } from "../events/event-row";
 import { useFinance } from "../finance-provider";
 import { PageTitle } from "../page-title";
-import { statementMatches, useBalances, useCardUsage, useStatementChecks, useStatementGaps } from "../statements/use-statement-checks";
+import { statementMatches, useAccountMasks, useBalances, useCardUsage, useStatementChecks, useStatementGaps } from "../statements/use-statement-checks";
 import { Button } from "../ui/button";
 import { AccountDialog, ACCOUNT_TYPE_INFO } from "./account-dialog";
 
@@ -47,6 +47,7 @@ export function AccountView() {
   const gaps = useStatementGaps();
   const checks = useStatementChecks();
   const usageOf = useCardUsage();
+  const masks = useAccountMasks();
   const bankHint = useBankHints();
   const [editing, setEditing] = useState(false);
   const [span, setSpan] = useSessionState<Span>(`account:${id}:span`, "3M");
@@ -123,7 +124,7 @@ export function AccountView() {
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-lg font-semibold">
               {account.name}
-              {check?.accountMask && <span className="font-normal text-muted-foreground"> ••{check.accountMask}</span>}
+              {(masks.get(account.id) ?? check?.accountMask) && <span className="font-normal text-muted-foreground"> ••{masks.get(account.id) ?? check?.accountMask}</span>}
             </h1>
             <p className="truncate text-sm text-muted-foreground">{kind}</p>
           </div>

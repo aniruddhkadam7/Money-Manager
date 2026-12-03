@@ -154,3 +154,21 @@ export function useCardUsage(): (account: Account, balanceMinor: number) => Card
     [book, ledger, imports, fromBank],
   );
 }
+
+/**
+ * Each account's last four digits, from its latest statement that prints them ("••2018"), to tell apart two accounts
+ * at the same bank. Alert-email imports carry none.
+ */
+export function useAccountMasks(): Map<string, string> {
+  const { imports } = useStatements();
+  return useMemo(() => {
+    const latest = new Map<string, { mask: string; at: string }>();
+    for (const i of imports) {
+      if (i.status === "FAILED" || !i.accountMask) continue;
+      const at = i.periodEnd ?? i.uploadedAt;
+      const prev = latest.get(i.accountId);
+      if (!prev || at >= prev.at) latest.set(i.accountId, { mask: i.accountMask, at });
+    }
+    return new Map([...latest].map(([id, v]) => [id, v.mask]));
+  }, [imports]);
+}

@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { ExplainSheet, HowIcon, useExplain } from "../explainer";
 import { useFinance } from "../finance-provider";
 import { AccountLogo, useBankHints } from "../account-logo";
-import { useCardUsage, useStatementChecks } from "../statements/use-statement-checks";
+import { useAccountMasks, useCardUsage, useStatementChecks } from "../statements/use-statement-checks";
 
 /**
  * Every bank account and credit card you use, compactly, as its bank app would show it: the logo and what's
@@ -25,6 +25,7 @@ export function AccountsSection({ book, state }: { book: Book; state: FinancialS
   // The bank any of the account's statements names (card statements print no closing balance, so not only `checks`).
   const bankOf = useBankHints();
   const usageOf = useCardUsage();
+  const masks = useAccountMasks();
   const used = (id: string) =>
     book.events.some((e) => ("accountId" in e && e.accountId === id) || ("fromAccountId" in e && e.fromAccountId === id) || ("toAccountId" in e && e.toAccountId === id));
 
@@ -66,7 +67,7 @@ export function AccountsSection({ book, state }: { book: Book; state: FinancialS
           <AccountLogo account={account} bankHint={bankOf(account.id)} eager />
           <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-slate-900 sm:text-sm">
             {account.name}
-            {check?.accountMask && <span className="font-normal text-slate-500"> ••{check.accountMask}</span>}
+            {(masks.get(account.id) ?? check?.accountMask) && <span className="font-normal text-slate-500"> ••{masks.get(account.id) ?? check?.accountMask}</span>}
           </span>
         </Link>
         <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between sm:gap-2">
