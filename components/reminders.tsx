@@ -16,6 +16,7 @@ import { loanProgress } from "@/lib/finance/loan";
 import { useEventDialog } from "./events/event-dialog";
 import { usePersonSheet } from "./money/person-sheet-provider";
 import { readSent, useRemindersOn, writeSent } from "@/lib/reminder-settings";
+import { pushedHere, saveReminderSchedule, subscribeToPush } from "@/lib/reminder-push";
 import { cn } from "@/lib/utils";
 import { BillsDialog, DateDialog, usePayBill } from "./bills-manager";
 import { useFinance } from "./finance-provider";
@@ -73,7 +74,8 @@ function useEmisDue(): EmiDue[] {
 /** The subscriptions found in your history (before any are marked not active). */
 function useDetectedSubscriptions() {
   const { book, ledger, today } = useFinance();
-  return useMemo(() => subscriptionsOf(detectRecurring(book, ledger, today)), [book, ledger, today]);
+  const bills = useBills();
+  return useMemo(() => subscriptionsOf(detectRecurring(book, ledger, today, bills)), [book, ledger, today, bills]);
 }
 
 const hrefOf = (r: Reminder) =>
@@ -177,7 +179,24 @@ function RowBody({ r, className }: { r: Reminder; className?: string }) {
  */
 export function ReminderNotifier() {
   const reminders = useReminders();
+  const everything = useReminders(true);
+  const { today, status } = useFinance();
   const on = useRemindersOn();
+
+  // What's coming up, worded, for the morning reminders the server sends with the app closed.
+  useEffect(() => {
+    if (status !== "ready") return;
+    const items = everything
+      .filter((r) => r.days >= 0 && r.days <= 60)
+      .map((r) => ({ id: r.id, title: r.title, dueDate: r.dueDate, tomorrow: bodyOf({ ...r, days: 1 }), today: bodyOf({ ...r, days: 0 }), url: hrefOf(r) }));
+    saveReminderSchedule(items, today);
+  }, [everything, today, status]);
+
+  // Keeps this device signed up (a browser can drop its subscription, or this one turned reminders on before).
+  useEffect(() => {
+    if (!on || typeof Notification === "undefined" || Notification.permission !== "granted" || !("serviceWorker" in navigator)) return;
+    void navigator.serviceWorker.ready.then((reg) => subscribeToPush(reg));
+  }, [on]);
   const toast = useToast();
   const subscriptions = useDetectedSubscriptions();
   const { stopped } = useBills();
@@ -209,8 +228,11 @@ export function ReminderNotifier() {
     });
 
     if (on && typeof Notification !== "undefined" && Notification.permission === "granted" && "serviceWorker" in navigator) {
-      void navigator.serviceWorker.ready.then((reg) => {
+      void navigator.serviceWorker.ready.then(async (reg) => {
+        // The morning reminder already said "tomorrow" or "today" on this device: no second pop-up for those.
+        const pushed = await pushedHere();
         for (const r of fire) {
+          if (pushed && r.days >= 0 && r.days <= 1) continue;
           void reg.showNotification(r.title, { body: bodyOf(r), tag: r.id, icon: "/icon.png", data: { url: hrefOf(r) } });
         }
       });

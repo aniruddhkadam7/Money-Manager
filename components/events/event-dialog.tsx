@@ -80,6 +80,7 @@ function useDeleteWithUndo() {
 export function EventDialogProvider({ children }: { children: ReactNode }) {
   const { book, getBook } = useFinance();
   const [view, setView] = useState<View>({ kind: "closed" });
+  const toast = useToast();
 
   const openAdd = useCallback((type?: EventType, preset?: FormPreset) => {
     setView(type ? { kind: "form", type, preset, fromPicker: false } : { kind: "pick", preset });
@@ -107,6 +108,11 @@ export function EventDialogProvider({ children }: { children: ReactNode }) {
     [openAdd, openDetail, openEdit, openDuplicate, requestDelete, isOpen],
   );
   const close = () => setView({ kind: "closed" });
+  // An edit saved: done, back to where you were (not the entry's details again).
+  const closeSaved = () => {
+    close();
+    toast.show({ message: "Changes saved", duration: 3000 });
+  };
 
   return (
     <EventDialogContext.Provider value={api}>
@@ -123,7 +129,7 @@ export function EventDialogProvider({ children }: { children: ReactNode }) {
               preset={view.preset?.trade}
               onBack={view.fromPicker ? () => setView({ kind: "pick", preset: view.preset }) : undefined}
               onSaved={(eventId, wasEdit) => {
-                if (wasEdit) return setView({ kind: "detail", eventId });
+                if (wasEdit) return closeSaved();
                 // Orders come quickly when trading: just close; the order shows in Positions and Orders.
                 close();
               }}
@@ -144,12 +150,13 @@ export function EventDialogProvider({ children }: { children: ReactNode }) {
                 // Other entries from the same merchant or person that now differ from this one: offer to match them.
                 const edited = getBook().events.find((e) => e.id === eventId);
                 const similar = edited ? findSimilar(getBook(), edited) : [];
-                setView(similar.length > 0 ? { kind: "similar", eventId } : { kind: "detail", eventId });
+                if (similar.length > 0) setView({ kind: "similar", eventId });
+                else closeSaved();
               }}
             />
           )}
 
-          {view.kind === "similar" && <SimilarPrompt eventId={view.eventId} onDone={() => setView({ kind: "detail", eventId: view.eventId })} />}
+          {view.kind === "similar" && <SimilarPrompt eventId={view.eventId} onDone={closeSaved} />}
 
           {view.kind === "saved" && <Saved eventId={view.eventId} onDone={close} onAnother={() => setView({ kind: "pick" })} />}
 

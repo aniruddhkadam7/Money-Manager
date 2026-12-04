@@ -5,18 +5,14 @@ import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { exportBackup, resetEverything } from "@/lib/storage/reset";
+import { resetEverything } from "@/lib/storage/reset";
+import { deviceBackup, downloadBackup as saveFile } from "@/lib/backup/device";
 
 const WORD = "RESET";
 
-function downloadBackup() {
-  const blob = new Blob([exportBackup()], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `money-manager-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
+/** A full backup (every key and the statement PDFs), the same file Restore in the profile menu takes back. */
+async function downloadBackup() {
+  saveFile(await deviceBackup());
 }
 
 /** "Start over": wipes everything this app stored in the browser, after typing RESET. Opened from the profile's settings. */

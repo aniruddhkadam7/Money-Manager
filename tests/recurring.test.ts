@@ -215,3 +215,27 @@ describe("known services count on their name alone", () => {
     expect(run([{ date: "2026-10-03", description: "Apple Store", amount: 79, category: "other" }])).toEqual([]);
   });
 });
+
+describe("a renewal date you set on a payment", () => {
+  const setUp = (today: string) => {
+    const { s, hdfc } = startingScenario();
+    s.ok({ type: "expense", date: "2026-11-04", description: "GOD DDY Services", accountId: hdfc.id, amountMinor: rs(1295.64), categoryId: "subscriptions", billId: "b1" });
+    const bills = { bills: [{ id: "b1", name: "GOD DDY Services", dueDate: "2027-12-04", repeat: "none" as const }] };
+    return { book: s.book, bills, today };
+  };
+
+  it("is when it's due, and makes a plan paid a year ahead yearly", () => {
+    const { book, bills, today } = setUp("2026-12-05");
+    const [sub] = subscriptionsOf(detectRecurring(book, buildLedger(book), today, bills));
+    expect(sub).toMatchObject({ frequency: "yearly", nextDate: "2027-12-04", billId: "b1" });
+    expect(sub.assumed).toBeUndefined();
+    expect(sub.monthlyEquivalentMinor).toBeLessThan(rs(120));
+  });
+
+  it("keeps it on the list long after a monthly guess would have given up", () => {
+    const { book, bills } = setUp("2027-06-01");
+    expect(subscriptionsOf(detectRecurring(book, buildLedger(book), "2027-06-01", bills))).toHaveLength(1);
+    // Without the date it's assumed monthly, and stopped by now.
+    expect(subscriptionsOf(detectRecurring(book, buildLedger(book), "2027-06-01"))).toHaveLength(0);
+  });
+});

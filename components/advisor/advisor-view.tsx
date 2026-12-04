@@ -1,5 +1,6 @@
 "use client";
 
+import { useBills } from "@/lib/finance/bills";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, AudioLines, Check, Copy, RefreshCw, SquarePen, Square } from "lucide-react";
 import { FridayOrb } from "./friday-orb";
@@ -34,11 +35,12 @@ function useSnapshot(): AdvisorSnapshot | null {
   const f = useFinance();
   const { state } = useBalances();
   const reminders = useReminders(true);
+  const bills = useBills();
   return useMemo(() => {
     if (f.status !== "ready") return null;
-    const subscriptions = subscriptionsOf(detectRecurring(f.book, f.ledger, f.today));
+    const subscriptions = subscriptionsOf(detectRecurring(f.book, f.ledger, f.today, bills));
     return buildSnapshot({ book: f.book, ledger: f.ledger, state, today: f.today, report: f.report, categoryName: (id) => f.getCategory(id).name, subscriptions, reminders });
-  }, [f.status, f.book, f.ledger, f.today, f.report, f.getCategory, state, reminders]);
+  }, [f.status, f.book, f.ledger, f.today, f.report, f.getCategory, state, reminders, bills]);
 }
 
 /**

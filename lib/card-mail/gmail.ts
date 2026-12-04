@@ -8,6 +8,8 @@ import { readCardAlert, readCardAvailable, indiaDate, type CardAlert, type CardA
  */
 
 export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
+/** Lets the app create and manage only the files it makes in your Drive (the backups), not see your other files. */
+export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 /** Kotak's card alerts. GMAIL_CARD_QUERY replaces it (Gmail search syntax) if your alerts come from elsewhere. */
 export const DEFAULT_QUERY = '{from:kotak.com from:kotak.bank.in from:kotakbank.com} "credit card"';
 const MAX_MESSAGES = 150;
@@ -78,6 +80,11 @@ export async function exchangeCode(cfg: GmailConfig, origin: string, code: strin
   const r = await token({ client_id: cfg.clientId, client_secret: cfg.clientSecret, code, redirect_uri: redirectUri(cfg, origin), grant_type: "authorization_code" });
   if (!r.refresh_token) throw new GmailError("google", r.error_description ?? r.error ?? "Google didn't return a refresh token.");
   return r.refresh_token;
+}
+
+/** A short-lived Google access token from the saved connection (for Gmail and, with its permission, Drive). */
+export async function googleAccessToken(cfg: GmailConfig): Promise<string> {
+  return accessToken(cfg);
 }
 
 async function accessToken(cfg: GmailConfig): Promise<string> {

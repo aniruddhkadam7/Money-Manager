@@ -1,5 +1,6 @@
 "use client";
 
+import { useBills } from "@/lib/finance/bills";
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowDownLeft, ArrowUpRight, Pencil, Plus, Trash2, X } from "lucide-react";
@@ -371,13 +372,14 @@ function FixedCostEditor() {
   const list = useFixedCosts();
   const hidden = useHiddenFixedSuggestions();
   const { book, ledger, today } = useFinance();
+  const bills = useBills();
   // Payments that repeat in your entries, not yet added (by where they came from, or the same name) or hidden.
   const suggestions = useMemo(() => {
     const added = new Set(list.flatMap((c) => [c.fromKey ?? "", c.name.trim().toLowerCase()]));
-    return detectRecurring(book, ledger, today)
+    return detectRecurring(book, ledger, today, bills)
       .filter((c) => !hidden.has(c.key) && !added.has(c.key) && !added.has(c.name.trim().toLowerCase()))
       .sort((x, y) => y.monthlyEquivalentMinor - x.monthlyEquivalentMinor);
-  }, [book, ledger, today, list, hidden]);
+  }, [book, ledger, today, list, hidden, bills]);
   const [editing, setEditing] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");

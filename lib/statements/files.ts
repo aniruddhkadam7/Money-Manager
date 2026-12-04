@@ -63,3 +63,19 @@ export async function deleteStatementFile(importId: string): Promise<void> {
     /* ignore */
   }
 }
+
+/** Every statement PDF kept in this browser, by import id (for a full backup). */
+export async function allStatementFiles(): Promise<Record<string, Uint8Array>> {
+  try {
+    if (typeof indexedDB === "undefined") return {};
+    const keys = await run<IDBValidKey[]>("readonly", (s) => s.getAllKeys());
+    const out: Record<string, Uint8Array> = {};
+    for (const k of keys) {
+      const v = await run<Uint8Array | undefined>("readonly", (s) => s.get(k));
+      if (v && typeof k === "string") out[k] = new Uint8Array(v);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}

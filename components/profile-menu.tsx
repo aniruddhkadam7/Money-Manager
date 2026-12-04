@@ -25,6 +25,7 @@ import { BillsDialog } from "./bills-manager";
 import { PasscodePad } from "./app-lock";
 import { LOGIN_DOMAIN, usernameFor } from "./cloud-gate";
 import { SYNC_LABEL, useSyncStatus } from "./cloud-status";
+import { BackupSection } from "./backup/backup-section";
 import { PhotoCropper } from "./photo-cropper";
 
 export function useSignedInUser(): User | null {
@@ -594,9 +595,13 @@ function SignInSection({ me }: { me: Identity }) {
           ["Email", me.email],
           ["Member since", me.joined],
           ["Last signed in", me.lastSignIn],
-          ["Cloud backup", <span key="sync" className={cn(status === "error" && "text-amber-600")}>{SYNC_LABEL[status]}</span>],
+          ["Cloud sync", <span key="sync" className={cn(status === "error" && "text-amber-600")}>{SYNC_LABEL[status]}</span>],
         ]}
       />
+      {/* Google Drive backups every night, a full copy to download, and Restore (checked, previewed, undoable). */}
+      <div className="mt-3">
+        <BackupSection account={me.email} />
+      </div>
     </Section>
   );
 }

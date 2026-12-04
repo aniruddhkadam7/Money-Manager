@@ -1,4 +1,4 @@
-// Links your Gmail to the app's server, read only, once: `npm run gmail:connect` (with `npm run dev` running).
+// Links your Google account to the app's server once (Gmail read only, and Drive for the app's own backups): `npm run gmail:connect` (with `npm run dev` running).
 // Opens Google's consent page; after you allow it, the server's /api/gmail/callback saves GMAIL_REFRESH_TOKEN to
 // .env.local. Nothing happens in the app itself. Run it again only if Google ends the link.
 import { createHmac } from "node:crypto";
@@ -30,7 +30,8 @@ const url = `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams(
   client_id: clientId,
   redirect_uri: redirectUri,
   response_type: "code",
-  scope: "https://www.googleapis.com/auth/gmail.readonly",
+  // Read your mail (card alerts), and keep the app's own backup files in your Drive (it can't see your other files).
+  scope: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.file",
   access_type: "offline",
   prompt: "consent",
   state,

@@ -173,7 +173,7 @@ export function upcomingBills(
   for (const s of subscriptions) {
     const baseKey = `sub:${s.key}`;
     if (isStopped(data.stopped, baseKey, s.lastDate)) continue; // not active: a one-off, or cancelled (until it charges again)
-    if (covered(s.name)) continue;
+    if (covered(s.name) || s.billId) continue; // tracked as that bill (its date set on a payment)
     const { date, moved } = dateOf(baseKey, s.nextDate);
     const days = daysBetween(today, date);
     if (!all && (days < 0 || days > SUBSCRIPTION_WINDOW_DAYS)) continue;

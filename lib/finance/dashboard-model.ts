@@ -1,3 +1,4 @@
+import type { BillsData } from "./bills";
 import { monthEnd, shiftMonth } from "@/lib/domain/dates";
 import { detectRecurring, subscriptionsOf, type RecurringCharge } from "./recurring";
 import {
@@ -32,6 +33,8 @@ export function buildDashboardModel(
   book: Book,
   ledger: Ledger,
   today: string,
+  /** Your bills, for subscriptions whose renewal date you set on a payment. */
+  bills?: Pick<BillsData, "bills">,
 ): DashboardModel {
   const ym = today.slice(0, 7);
   const months = monthlySummaries(book, ledger, ym, 12, today);
@@ -46,7 +49,7 @@ export function buildDashboardModel(
     netWorthChangeMinor = now.netWorthMinor - before.netWorthMinor;
   }
 
-  const recurring = detectRecurring(book, ledger, today);
+  const recurring = detectRecurring(book, ledger, today, bills);
 
   return {
     today,

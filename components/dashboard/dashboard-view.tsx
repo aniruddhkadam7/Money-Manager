@@ -1,5 +1,6 @@
 "use client";
 
+import { useBills } from "@/lib/finance/bills";
 import { useMemo } from "react";
 import Link from "next/link";
 import { Info, Plus, TriangleAlert } from "lucide-react";
@@ -26,11 +27,12 @@ export function DashboardView() {
   // Bank balances as the latest statements say, so these match the Money page.
   const { state } = useBalances();
   const { openAdd } = useEventDialog();
+  const bills = useBills();
 
   // Every number on this page comes from this one deterministic model.
   const model = useMemo(
-    () => buildDashboardModel(book, ledger, today),
-    [book, ledger, today],
+    () => buildDashboardModel(book, ledger, today, bills),
+    [book, ledger, today, bills],
   );
 
   if (status === "loading") return <DashboardSkeleton />;

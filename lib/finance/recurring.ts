@@ -1,6 +1,7 @@
 import { addDays, daysBetween, monthEnd, toISODate } from "@/lib/domain/dates";
 import { counterpartyKeyOf, looksLikePerson } from "@/lib/statements/normalize";
-import { brandBySlug, GENERIC_SUBSCRIPTION, subscriptionBrandFor } from "./brands";
+import { brandBySlug, brandFor, GENERIC_SUBSCRIPTION, subscriptionBrandFor } from "./brands";
+import type { BillsData } from "./bills";
 import type { Book, Ledger } from "./types";
 
 /**
@@ -18,12 +19,14 @@ export type Frequency = "weekly" | "monthly" | "yearly";
 export type ChargeKind = "subscription" | "recurring";
 
 /** Same service, same key: digits and punctuation never make two payments look like different things. */
-export function merchantKey(description: string): { key: string; display: string; subscription: boolean; brand?: string } {
+export function merchantKey(description: string): { key: string; display: string; subscription: boolean; brand?: string; logo?: string } {
   const known = subscriptionBrandFor(description);
   if (known) return { key: known.slug, display: known.name, subscription: true, brand: known.slug };
   if (GENERIC_SUBSCRIPTION.test(description.toLowerCase())) return { key: "insurance", display: "Insurance", subscription: true };
   const letters = description.toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
-  return { key: letters || description.toLowerCase(), display: description.trim(), subscription: false };
+  // A shop we know (Amazon, Flipkart): its logo, though its name alone doesn't make the payment a subscription.
+  const shop = brandFor(description);
+  return { key: letters || description.toLowerCase(), display: description.trim(), subscription: false, ...(shop ? { logo: shop.slug } : {}) };
 }
 
 export interface RecurringCharge {
@@ -46,6 +49,8 @@ export interface RecurringCharge {
   monthlyEquivalentMinor: number;
   /** The entries it was found from, oldest first (to list exactly those: the bank's text varies month to month). */
   eventIds: string[];
+  /** The bill in Bills you set its renewal (or expiry) on, from one of its entries: `nextDate` is that bill's date. */
+  billId?: string;
 }
 
 const BANDS: Record<Frequency, { min: number; max: number }> = {
@@ -53,6 +58,9 @@ const BANDS: Record<Frequency, { min: number; max: number }> = {
   monthly: { min: 24, max: 37 }, // billing dates drift around weekends and month lengths
   yearly: { min: 350, max: 380 },
 };
+
+/** Days past a missed charge before it counts as stopped. */
+const GRACE: Record<Frequency, number> = { weekly: 7, monthly: 15, yearly: 30 };
 
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -107,7 +115,9 @@ interface Group {
   /** Its name reads like a person's ("Rahul Sharma"), not a company's. */
   person: boolean;
   brand?: string;
-  items: { id: string; date: string; amountMinor: number }[];
+  /** A known shop's logo (not a subscription service, so it doesn't count as `brand`). */
+  logo?: string;
+  items: { id: string; date: string; amountMinor: number; billId?: string }[];
 }
 
 /** Bank narrations are cut off differently month to month ("Razorpay" / "Razorpay Pv"): a name that starts another is the same payee. */
@@ -132,6 +142,7 @@ function mergeTruncatedNames(groups: Map<string, Group>): Map<string, Group> {
       into.subscription ||= g.subscription;
       into.explicit ||= g.explicit;
       into.autopay ||= g.autopay;
+      into.logo ??= g.logo;
       // A person only if every spelling reads like one: "Razorpay Pv" is "Razorpay" cut short, not a name.
       into.person &&= g.person;
     }
@@ -156,7 +167,7 @@ const looksLikePersonName = (description: string, people: { name: string }[]) =>
   // A single word ("Razorpay", "EarlySalary") is a company; a person is a first and last name.
   (counterpartyKeyOf(description).includes(" ") && looksLikePerson(counterpartyKeyOf(description), null));
 
-export function detectRecurring(book: Book, ledger: Ledger, today: string): RecurringCharge[] {
+export function detectRecurring(book: Book, ledger: Ledger, today: string, bills?: Pick<BillsData, "bills">): RecurringCharge[] {
   const applied = new Set(ledger.entries.map((e) => e.sourceId));
   const raw = new Map<string, Group>();
 
@@ -172,7 +183,8 @@ export function detectRecurring(book: Book, ledger: Ledger, today: string): Recu
     group.subscription ||= merchant.subscription || explicit;
     group.explicit ||= explicit;
     if (e.sources?.some((x) => x.narration && AUTOPAY.test(x.narration))) group.autopay = true;
-    group.items.push({ id: e.id, date: e.date, amountMinor: e.amountMinor });
+    group.items.push({ id: e.id, date: e.date, amountMinor: e.amountMinor, ...(e.billId ? { billId: e.billId } : {}) });
+    group.logo ??= merchant.logo;
     group.name = display;
     group.categoryId = e.categoryId;
     raw.set(key, group);
@@ -193,6 +205,17 @@ export function detectRecurring(book: Book, ledger: Ledger, today: string): Recu
         frequency = "monthly";
         assumed = true;
       }
+      const last = items[items.length - 1];
+      // A renewal or expiry date you set on its latest payment (in Bills) says when it's due, and how often: a plan
+      // paid on 4 Dec 2026 and due again 4 Dec 2027 is yearly. It's believed over any guess from the history.
+      const billId = [...items].reverse().find((i) => i.billId)?.billId;
+      const bill = billId ? bills?.bills.find((b) => b.id === billId) : undefined;
+      const setDue = bill && bill.dueDate > last.date ? bill.dueDate : undefined;
+      if (setDue) {
+        const gap = daysBetween(last.date, setDue);
+        frequency = gap <= 10 ? "weekly" : gap >= 200 ? "yearly" : "monthly";
+        assumed = false;
+      }
       if (!frequency) return;
 
       const typical = median(items.map((i) => i.amountMinor));
@@ -200,9 +223,10 @@ export function detectRecurring(book: Book, ledger: Ledger, today: string): Recu
       const tolerance = group.subscription ? 0.6 : 0.3;
       if (!trusted && items.some((i) => Math.abs(i.amountMinor - typical) > typical * tolerance)) return; // amounts too erratic
 
-      const last = items[items.length - 1];
-      const patience = trusted ? (assumed ? 100 : 75) : BANDS[frequency].max * 1.6;
-      if (daysBetween(last.date, today) > patience) return; // stopped; no longer a commitment
+      // A missed charge, past a little grace for a late debit or a statement not imported yet, means it's stopped
+      // (cancelled): it's no longer a commitment, and its cost leaves the total. A new charge brings it back.
+      const patience = BANDS[frequency].max + GRACE[frequency];
+      if (setDue ? daysBetween(setDue, today) > GRACE[frequency] : daysBetween(last.date, today) > patience) return;
 
       // Not a known service, but the bank debits it by mandate, or it repeats like clockwork: a subscription too.
       // (Never for a person: a monthly payment to someone is rent or help, not a subscription.)
@@ -225,13 +249,14 @@ export function detectRecurring(book: Book, ledger: Ledger, today: string): Recu
         frequency,
         kind: group.subscription || via ? "subscription" : "recurring",
         ...(via ? { via } : {}),
-        ...(group.brand ? { brand: group.brand } : {}),
+        ...(group.brand || group.logo ? { brand: group.brand ?? group.logo } : {}),
         ...(assumed ? { assumed: true } : {}),
         lastDate: last.date,
-        nextDate: nextAfter(last.date, frequency),
+        nextDate: setDue ?? nextAfter(last.date, frequency),
         occurrences: items.length,
         monthlyEquivalentMinor: monthlyEquivalent(last.amountMinor, frequency),
         eventIds: items.map((i) => i.id),
+        ...(setDue && bill ? { billId: bill.id } : {}),
       });
     });
   }

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { subscribeToPush, unsubscribeFromPush } from "./reminder-push";
 
 /**
  * Whether this device sends bill notifications. Permission to notify is per browser, so this is kept on the
@@ -44,12 +45,15 @@ export async function enableReminders(): Promise<EnableResult> {
   const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
   if (permission !== "granted") return "denied";
   await navigator.serviceWorker.register("/sw.js");
+  // Also with the app closed: the morning reminders (a day before, and on the day).
+  await subscribeToPush(await navigator.serviceWorker.ready);
   setOn(true);
   return "on";
 }
 
 export function disableReminders() {
   setOn(false);
+  void unsubscribeFromPush();
 }
 
 /** The stage already notified for each bill, by reminder id. */
