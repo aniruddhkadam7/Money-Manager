@@ -63,6 +63,13 @@ export function addDays(isoDate: string, days: number): string {
   return toISODate(new Date(y, m - 1, d + days));
 }
 
+/** Adds whole months to a `YYYY-MM-DD` date; a day the month hasn't got becomes its last (31 Jan + 1 month = 28 Feb). */
+export function addMonths(isoDate: string, months: number): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const lastDay = new Date(y, m - 1 + months + 1, 0).getDate();
+  return toISODate(new Date(y, m - 1 + months, Math.min(d, lastDay)));
+}
+
 /** Whole days from `a` to `b` (positive when b is later). */
 export function daysBetween(a: string, b: string): number {
   const [ay, am, ad] = a.split("-").map(Number);

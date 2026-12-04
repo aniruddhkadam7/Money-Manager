@@ -200,8 +200,11 @@ export function detectRecurring(book: Book, ledger: Ledger, today: string, bills
       if (items.length === 0) return;
       let frequency = classify(items.map((i) => i.date), group.subscription || group.autopay);
       let assumed = false;
-      // Filing something under Subscriptions is the person's own say-so: believe it, even from one payment.
-      if (!frequency && trusted) {
+      // Filing something under Subscriptions is the person's own say-so: believe it, even from one payment. Not for a
+      // seller of one-offs too (OpenAI's API credits, an app store): statement rules file those under Subscriptions
+      // on their own, so one payment there needs a second before it's taken for a plan.
+      const mixedSeller = !!group.brand && !!brandBySlug(group.brand)?.ambiguous;
+      if (!frequency && trusted && !mixedSeller) {
         frequency = "monthly";
         assumed = true;
       }

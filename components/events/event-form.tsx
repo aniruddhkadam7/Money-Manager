@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { categoryLabel } from "@/lib/domain/categories";
-import { todayISO } from "@/lib/domain/dates";
+import { addMonths, todayISO } from "@/lib/domain/dates";
 import { minorToInputString, parseAmountToMinor } from "@/lib/domain/money";
 import { ensurePerson } from "@/lib/finance/book-ops";
 import { formatRupees } from "@/lib/finance/describe";
@@ -89,6 +89,14 @@ interface Values {
 /** Kinds of entry that can pay a bill, and the categories where the bill date is offered without asking. */
 const BILL_TYPES = new Set<EventType>(["expense", "split_expense", "reimbursable_expense"]);
 const BILL_CATEGORIES = new Set(["bills", "subscriptions"]);
+/** Quick picks for when a plan runs out, counted from the payment's date ("No date" clears it). */
+const BILL_TERMS: { label: string; months: number }[] = [
+  { label: "No date", months: 0 },
+  { label: "1 month", months: 1 },
+  { label: "3 months", months: 3 },
+  { label: "6 months", months: 6 },
+  { label: "1 year", months: 12 },
+];
 
 type Errors = Partial<Record<FieldKey | "form", string>>;
 
@@ -1309,6 +1317,27 @@ export function EventForm({
 
       {billApplies && !noAccountsForType && (
         <Field id="bill-due" label="Bill expires / due again (optional)">
+          {/* Quick picks, counted from the payment's date; the date box below is for any other day. */}
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Plan length">
+            {BILL_TERMS.map((t) => {
+              const due = t.months ? addMonths(values.date || todayISO(), t.months) : "";
+              const on = values.billDue === due;
+              return (
+                <button
+                  key={t.label}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => set("billDue", due)}
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                    on ? "border-primary bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
           <Input id="bill-due" type="date" min={values.date || undefined} value={values.billDue} onChange={(e) => set("billDue", e.target.value)} />
           <p className="text-xs text-muted-foreground">
             {values.billDue

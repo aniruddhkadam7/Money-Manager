@@ -21,13 +21,13 @@ import { useSessionState } from "@/lib/use-session-state";
 
 const EVERY: Record<Frequency, string> = { weekly: "weekly", monthly: "monthly", yearly: "yearly" };
 
-/** How long until it charges again (worked out from the last payment, or the date you set), beside the price. */
+/** How long until the renewal date you set, beside the price. */
 function countdown(days: number): string {
   if (days < -3) return "Missed?";
   if (days < 0) return "Due";
-  if (days === 0) return "Today";
-  if (days === 1) return "Tomorrow";
-  return `in ${days} days`;
+  if (days === 0) return "Renews today";
+  if (days === 1) return "Renews tomorrow";
+  return `Renews in ${days} days`;
 }
 
 /** Services you keep paying for, found automatically from your history (including imported statements). */
@@ -68,6 +68,7 @@ export function SubscriptionsSection({ model }: { model: DashboardModel }) {
           </div>
           <ul className="grid" data-testid="subscriptions-list">
             {(all ? subs : subs.slice(0, top)).map((c) => {
+              const setDate = !!c.billId;
               const days = daysBetween(today, c.nextDate);
               return (
                 <li key={c.key}>
@@ -81,13 +82,21 @@ export function SubscriptionsSection({ model }: { model: DashboardModel }) {
                       <p className="truncate text-[15px] font-medium text-slate-900">{c.name}</p>
                       <p className="truncate text-xs text-slate-400">
                         <span className="max-sm:hidden">{c.assumed ? "usually monthly" : c.via === "autopay" ? `auto-debit · ${EVERY[c.frequency]}` : c.via === "pattern" ? `repeats ${EVERY[c.frequency]}` : EVERY[c.frequency]} · </span>
-                        Paid {formatDayMonth(c.lastDate)} · {days < 0 ? "Was due" : "Renews"} {formatDayMonth(c.nextDate)}
-                        {c.nextDate.slice(0, 4) !== today.slice(0, 4) && ` ${c.nextDate.slice(0, 4)}`}
+                        Paid {formatDayMonth(c.lastDate)}
+                        {/* A renewal date only when you set one on the payment; none is guessed from the history. */}
+                        {setDate && (
+                          <>
+                            {" "}· {days < 0 ? "Was due" : "Renews"} {formatDayMonth(c.nextDate)}
+                            {c.nextDate.slice(0, 4) !== today.slice(0, 4) && ` ${c.nextDate.slice(0, 4)}`}
+                          </>
+                        )}
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
                       <p className="text-[15px] font-semibold tabular-nums text-slate-900">{formatExactINR(c.amountMinor)}</p>
-                      <p className={cn("text-xs tabular-nums", days < 0 ? "font-medium text-amber-600" : days <= 3 ? "font-medium text-slate-600" : "text-slate-400")}>{countdown(days)}</p>
+                      {setDate && (
+                        <p className={cn("text-xs tabular-nums", days < 0 ? "font-medium text-amber-600" : days <= 3 ? "font-medium text-slate-600" : "text-slate-400")}>{countdown(days)}</p>
+                      )}
                     </div>
                   </Link>
                 </li>

@@ -214,6 +214,23 @@ describe("known services count on their name alone", () => {
     expect(run([{ date: "2026-03-14", description: "Netflix", amount: 199, category: "other" }])).toEqual([]);
     expect(run([{ date: "2026-10-03", description: "Apple Store", amount: 79, category: "other" }])).toEqual([]);
   });
+
+  it("doesn't take a single OpenAI or Anthropic payment (an API top-up) for a monthly plan", () => {
+    expect(run([{ date: "2026-11-12", description: "OpenAI", amount: 575.53, category: "other" }], "2026-12-05")).toEqual([]);
+    expect(run([{ date: "2026-11-12", description: "Anthropic", amount: 500, category: "other" }], "2026-12-05")).toEqual([]);
+    // Even filed under Subscriptions (statement rules do that by themselves for OpenAI).
+    expect(run([{ date: "2026-11-12", description: "OpenAI", amount: 575.53, category: "subscriptions" }], "2026-12-05")).toEqual([]);
+  });
+
+  it("still finds ChatGPT Plus once it's charged month after month", () => {
+    const found = run([
+      { date: "2026-09-12", description: "OpenAI ChatGPT", amount: 1999, category: "other" },
+      { date: "2026-10-12", description: "OpenAI ChatGPT", amount: 1999, category: "other" },
+      { date: "2026-11-12", description: "OpenAI ChatGPT", amount: 1999, category: "other" },
+    ], "2026-12-05");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ name: "ChatGPT", kind: "subscription", frequency: "monthly" });
+  });
 });
 
 describe("a renewal date you set on a payment", () => {

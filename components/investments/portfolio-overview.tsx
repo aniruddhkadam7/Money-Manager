@@ -315,7 +315,7 @@ function UpDown({ rows }: { rows: Row[] }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{r.p.symbol}</span>
                   <span className="block truncate text-xs tabular-nums text-muted-foreground">
-                    {formatPrice(r.p.openCostMinor)} → {formatPrice(r.value)}
+                    {r.p.quantity} × avg {formatPrice(r.p.avgPriceMinor)} · now {r.price !== null ? formatPrice(r.price) : "—"}
                   </span>
                 </span>
                 <span className="shrink-0 text-right tabular-nums">

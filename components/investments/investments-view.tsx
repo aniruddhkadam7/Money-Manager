@@ -19,6 +19,7 @@ import { SIDE_TONE, signedPrice } from "./trade-form";
 import { useLtp } from "./use-ltp";
 import { KotakCard } from "./kotak-sync";
 import { PortfolioOverview } from "./portfolio-overview";
+import { MarketTicker } from "./market-ticker";
 import { useSessionState } from "@/lib/use-session-state";
 import { StockLogo } from "./stock-logo";
 import { stockHref } from "./stock-view";
@@ -103,6 +104,8 @@ export function InvestmentsView() {
   return (
     <div className="mx-auto grid w-full max-w-[1100px] grid-cols-1 gap-4 sm:gap-5 [&>*]:min-w-0">
       <PageTitle>Investments</PageTitle>
+
+      <MarketTicker />
 
       {/* The summary, as on Home: your Kotak Neo account's value, and today's P&L. */}
       <KotakCard
@@ -284,26 +287,28 @@ function Holdings({
               const gain = unrealized(p);
               return (
                 <li key={p.holding.id}>
-                  <Link href={stockHref(p.symbol)} className="grid gap-1.5 px-4 py-3 hover:bg-muted/40 sm:px-6">
-                  <div className="flex justify-between gap-3 text-xs text-muted-foreground tabular-nums">
-                    <span>
-                      Qty. {p.quantity} · Avg. {formatPrice(p.avgPriceMinor)}
-                    </span>
-                    {gain !== null && p.openCostMinor > 0 && <span className={tone(gain)}>{((gain / p.openCostMinor) * 100).toFixed(2)}%</span>}
-                  </div>
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <StockLogo symbol={p.symbol} size="xs" />
-                      <span className="truncate font-semibold">{p.symbol}</span>
-                    </span>
-                    <span className={cn("font-semibold tabular-nums", gain !== null ? tone(gain) : "")}>{gain !== null ? signedPrice(gain) : "—"}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground tabular-nums">
-                    <span>
-                      Invested {formatPrice(p.openCostMinor)}
-                      {last !== null && ` · LTP ${formatPrice(last)}`}
-                    </span>
-                  </div>
+                  <Link href={stockHref(p.symbol)} className="grid gap-2.5 px-4 py-3 hover:bg-muted/40 sm:px-6">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <StockLogo symbol={p.symbol} size="xs" />
+                        <span className="truncate font-semibold">{p.symbol}</span>
+                      </span>
+                      <span className="text-right tabular-nums">
+                        <span className={cn("font-semibold", gain !== null ? tone(gain) : "")}>{gain !== null ? signedPrice(gain) : "—"}</span>
+                        {gain !== null && p.openCostMinor > 0 && (
+                          <span className={cn("ml-1.5 text-xs", tone(gain))}>({((gain / p.openCostMinor) * 100).toFixed(2)}%)</span>
+                        )}
+                      </span>
+                    </div>
+                    <dl className="grid grid-cols-3 gap-2 rounded-xl bg-muted/50 px-3 py-2 text-sm tabular-nums">
+                      <HoldingFigure label="Shares" value={String(p.quantity)} />
+                      <HoldingFigure label="Avg. price" value={formatPrice(p.avgPriceMinor)} />
+                      <HoldingFigure label="Current price" value={last !== null ? formatPrice(last) : "—"} className={last !== null ? tone(last - p.avgPriceMinor) : undefined} />
+                    </dl>
+                    <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground tabular-nums">
+                      <span>Invested {formatPrice(p.openCostMinor)}</span>
+                      <span>Value {last !== null ? formatPrice(last * p.quantity) : "—"}</span>
+                    </div>
                   </Link>
                 </li>
               );
@@ -529,6 +534,15 @@ function Stat({ label, value, hint, className }: { label: string; value: string;
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className={cn("truncate font-semibold", className)}>{value}</p>
       {hint && <p className="truncate text-[11px] text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+function HoldingFigure({ label, value, className }: { label: string; value: string; className?: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[11px] text-muted-foreground">{label}</dt>
+      <dd className={cn("truncate font-semibold", className)}>{value}</dd>
     </div>
   );
 }

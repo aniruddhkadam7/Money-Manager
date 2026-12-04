@@ -32,8 +32,9 @@ export const BRANDS: Brand[] = [
   b("adobe", "Adobe", "adobe.com", /adobe/),
   b("canva", "Canva", "canva.com", /canva/),
   b("notion", "Notion", "notion.so", /notion/),
-  b("chatgpt", "ChatGPT", "chatgpt.com", /openai|chatgpt/),
-  b("claude", "Claude", "claude.ai", /anthropic|claude\.ai|\bclaude\b/),
+  // Both also sell API credits you top up now and then: one payment isn't taken for a monthly plan.
+  b("chatgpt", "ChatGPT", "chatgpt.com", /openai|chatgpt/, true, true),
+  b("claude", "Claude", "claude.ai", /anthropic|claude\.ai|\bclaude\b/, true, true),
   b("github", "GitHub", "github.com", /github/),
   b("godaddy", "GoDaddy", "godaddy.com", /go\s*d\s*a?\s*d\s*d\s*y/),
   b("hostinger", "Hostinger", "hostinger.in", /hostinger/),
