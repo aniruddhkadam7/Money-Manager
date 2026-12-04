@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import webpush from "web-push";
+import { sendNotification, setVapidDetails, type PushSubscription } from "web-push";
 import { PUSH_SUBSCRIPTIONS_KEY, REMINDER_SCHEDULE_KEY, type ReminderSchedule } from "@/lib/reminder-push-shared";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +28,7 @@ export async function GET(req: Request) {
   const privateKey = env.VAPID_PRIVATE_KEY?.trim();
   const emails = (env.ALLOWED_EMAIL ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
   if (!url || !key || !publicKey || !privateKey || !emails.length) return json({ ok: false, reason: "not_configured" }, 503);
-  webpush.setVapidDetails(env.VAPID_SUBJECT?.trim() || "mailto:reminders@example.com", publicKey, privateKey);
+  setVapidDetails(env.VAPID_SUBJECT?.trim() || "mailto:reminders@example.com", publicKey, privateKey);
 
   const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: users, error } = await sb.auth.admin.listUsers({ perPage: 200 });
@@ -42,7 +42,7 @@ export async function GET(req: Request) {
     const { data: rows } = await sb.from("kv").select("key,value,version").eq("user_id", userId).in("key", [PUSH_SUBSCRIPTIONS_KEY, REMINDER_SCHEDULE_KEY]);
     const row = (k: string) => rows?.find((r) => r.key === k);
     let schedule: ReminderSchedule | null = null;
-    let subs: (webpush.PushSubscription & { endpoint: string })[] = [];
+    let subs: (PushSubscription & { endpoint: string })[] = [];
     try {
       schedule = JSON.parse(row(REMINDER_SCHEDULE_KEY)?.value ?? "null");
       subs = JSON.parse(row(PUSH_SUBSCRIPTIONS_KEY)?.value ?? "[]");
@@ -61,7 +61,7 @@ export async function GET(req: Request) {
     for (const sub of subs) {
       for (const r of due) {
         try {
-          await webpush.sendNotification(sub, JSON.stringify({ title: r.title, body: r.body, url: r.url, tag: `${r.id}:${r.dueDate === today ? "today" : "tomorrow"}` }), { TTL: 12 * 3600 });
+          await sendNotification(sub, JSON.stringify({ title: r.title, body: r.body, url: r.url, tag: `${r.id}:${r.dueDate === today ? "today" : "tomorrow"}` }), { TTL: 12 * 3600 });
           sent++;
         } catch (err) {
           // The browser dropped this subscription (app uninstalled, notifications turned off): forget it.
