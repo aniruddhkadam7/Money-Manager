@@ -7,10 +7,6 @@
       "schedule": "17 3 * * *"
     },
     {
-      "path": "/api/reminders/daily",
-      "schedule": "30 3 * * *"
-    },
-    {
       "path": "/api/brokers/kotak/daily",
       "schedule": "15 11 * * 1-5"
     }
