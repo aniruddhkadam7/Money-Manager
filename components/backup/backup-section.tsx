@@ -10,6 +10,7 @@ import { deviceBackup, deviceData, downloadBackup, lastRestorePoint, restoreBack
 import type { DriveBackup } from "@/lib/backup/drive";
 import { cn } from "@/lib/utils";
 import { useToast } from "../toast";
+import { DriveLogo } from "./drive-logo";
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
@@ -326,5 +327,51 @@ function RestoreDialog({ drive, undo, account, onClose }: { drive: DriveState; u
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * One tap, one backup: the Drive mark beside "Sign-in & backup" saves your whole data to Google Drive right away.
+ * It spins while saving and ticks when done; a short message says how it went.
+ */
+export function BackupNowButton({ className }: { className?: string }) {
+  const toast = useToast();
+  const [state, setState] = useState<"idle" | "busy" | "done">("idle");
+  const run = async () => {
+    if (state === "busy") return;
+    setState("busy");
+    try {
+      const res = await authFetch("/api/backup", { method: "POST" });
+      const body = (await res.json().catch(() => ({}))) as { backup?: DriveBackup; message?: string };
+      if (body.backup) {
+        setState("done");
+        toast.show({ message: `Backed up to Google Drive · ${body.backup.entries ?? 0} entries` });
+        setTimeout(() => setState("idle"), 2500);
+      } else {
+        setState("idle");
+        toast.show({ message: body.message ?? "Backup failed." });
+      }
+    } catch {
+      setState("idle");
+      toast.show({ message: "Couldn't reach the server." });
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => void run()}
+      disabled={state === "busy"}
+      aria-label="Back up to Google Drive now"
+      title="Back up to Google Drive now"
+      className={cn("relative grid size-9 shrink-0 place-items-center rounded-lg border bg-card transition-colors hover:bg-muted disabled:opacity-80", className)}
+    >
+      {state === "busy" ? (
+        <Loader2 className="size-4 animate-spin text-muted-foreground" />
+      ) : state === "done" ? (
+        <CheckCircle2 className="size-4 text-emerald-600" />
+      ) : (
+        <DriveLogo className="size-4" />
+      )}
+    </button>
   );
 }

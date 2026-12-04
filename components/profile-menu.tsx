@@ -25,7 +25,8 @@ import { BillsDialog } from "./bills-manager";
 import { PasscodePad } from "./app-lock";
 import { LOGIN_DOMAIN, usernameFor } from "./cloud-gate";
 import { SYNC_LABEL, useSyncStatus } from "./cloud-status";
-import { BackupSection } from "./backup/backup-section";
+import { BackupNowButton, BackupSection } from "./backup/backup-section";
+import { DriveLogo } from "./backup/drive-logo";
 import { PhotoCropper } from "./photo-cropper";
 
 export function useSignedInUser(): User | null {
@@ -200,13 +201,22 @@ function ProfileBody({ me, profile, user }: { me: Identity; profile: Profile; us
         <NavRow icon={UserRound} tint="bg-sky-500" label="Personal details" value={details || "Add details"} onClick={() => setView("details")} />
         {signedIn && <NavRow icon={ShieldCheck} tint="bg-emerald-600" label="Security" value={passcode ? "Passcode on" : "Passcode off"} onClick={() => setView("security")} />}
         {signedIn && (
-          <NavRow
-            icon={Cloud}
-            tint="bg-indigo-500"
-            label="Sign-in & backup"
-            value={<span className={cn(status === "error" && "text-amber-600")}>{SYNC_LABEL[status]}</span>}
-            onClick={() => setView("account")}
-          />
+          // The row opens Sign-in & backup; the Drive mark beside it backs up to Google Drive in one tap.
+          <div className="flex items-center gap-2 pr-3">
+            <button
+              type="button"
+              onClick={() => setView("account")}
+              className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-3.5 text-left outline-none transition-colors hover:bg-muted/60 focus-visible:bg-muted/60"
+            >
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg border bg-white">
+                <DriveLogo className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1 text-[15px] font-medium">Sign-in & backup</span>
+              <span className={cn("min-w-0 max-w-[40%] truncate text-sm text-muted-foreground", status === "error" && "text-amber-600")}>{SYNC_LABEL[status]}</span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
+            </button>
+            <BackupNowButton />
+          </div>
         )}
       </Group>
 
