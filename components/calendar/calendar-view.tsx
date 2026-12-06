@@ -194,8 +194,12 @@ export function CalendarBoard({ initialMonth }: { initialMonth?: string }) {
                 {totals.onCard > 0 && <dd className="text-[10px] font-medium leading-tight text-violet-700 tabular-nums dark:text-violet-300 sm:text-[11px]">{formatCompactINR(totals.onCard)} on credit card</dd>}
               </div>
               <div>
-                <dt className="text-[11px] text-muted-foreground sm:text-xs">Left over</dt>
-                <dd className="text-sm font-semibold tabular-nums sm:text-base">{formatExactINR(left)}</dd>
+                {/* What the month kept: income less spending, as the dashboard counts it. */}
+                <dt className="text-[11px] text-muted-foreground sm:text-xs">{left >= 0 ? "Saved" : "Overspent"}</dt>
+                <dd className={cn("text-sm font-semibold tabular-nums sm:text-base", left > 0 ? "text-emerald-700" : left < 0 && "text-red-600")}>{formatExactINR(Math.abs(left))}</dd>
+                {totals.income > 0 && left > 0 && (
+                  <dd className="text-[10px] font-medium leading-tight text-muted-foreground tabular-nums sm:text-[11px]">{Math.round((left / totals.income) * 100)}% of income</dd>
+                )}
               </div>
             </dl>
             {/* The month's pace, laid out like the totals above: a day's average, against last month, and where it's heading. */}

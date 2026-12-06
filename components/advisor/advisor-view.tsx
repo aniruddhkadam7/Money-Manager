@@ -96,17 +96,23 @@ export function AdvisorView() {
     }
   }, [messages]);
 
-  // Whether the end of the conversation is on screen.
+  // Whether to keep the end of the conversation in view. Only your own scrolling changes it (the answer growing
+  // doesn't fire a scroll), so the chat follows the answer until you scroll up to read, and again once you're back down.
+  const follow = useRef(true);
   useEffect(() => {
-    const el = end.current;
-    if (!el) return;
-    const io = new IntersectionObserver(([e]) => setAtBottom(e.isIntersecting), { rootMargin: "0px 0px -120px 0px" });
-    io.observe(el);
-    return () => io.disconnect();
+    // Phones scroll the body, other screens the window: listen to both.
+    const onScroll = () => {
+      const el = end.current;
+      if (!el) return;
+      const near = el.getBoundingClientRect().bottom - window.innerHeight < 160;
+      follow.current = near;
+      setAtBottom(near);
+    };
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener("scroll", onScroll, { capture: true });
   }, []);
   useEffect(() => {
-    if (atBottom) end.current?.scrollIntoView({ block: "end" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (follow.current) end.current?.scrollIntoView({ block: "end" });
   }, [messages]);
 
   // The message box grows with what's typed, up to a few lines.
@@ -124,6 +130,8 @@ export function AdvisorView() {
     setError(null);
     setMessages([...history, { role: "assistant", content: "" }]);
     setBusy(true);
+    // Asking something brings you to the answer.
+    follow.current = true;
     setAtBottom(true);
     const controller = new AbortController();
     abort.current = controller;
@@ -586,13 +594,18 @@ function Rich({ text: raw }: { text: string }) {
   return <div className="break-words">{blocks}</div>;
 }
 
-/** **bold** and *italic* within a line. */
+/** **bold**, *italic* and [links](https://…) (web sources) within a line. */
 function Inline({ text }: { text: string }) {
-  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g);
+  const parts = text.split(/(\[[^\]]+\]\(https?:\/\/[^)\s]+\)|\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g);
   return (
     <>
-      {parts.map((p, i) =>
-        p.startsWith("**") && p.endsWith("**") && p.length > 4 ? (
+      {parts.map((p, i) => {
+        const link = p.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+        return link ? (
+          <a key={i} href={link[2]} target="_blank" rel="noopener noreferrer" className="text-[#0eadff] underline underline-offset-2">
+            {link[1]}
+          </a>
+        ) : p.startsWith("**") && p.endsWith("**") && p.length > 4 ? (
           <strong key={i} className="font-semibold">
             {p.slice(2, -2)}
           </strong>
@@ -602,8 +615,8 @@ function Inline({ text }: { text: string }) {
           </em>
         ) : (
           <Fragment key={i}>{p}</Fragment>
-        ),
-      )}
+        );
+      })}
     </>
   );
 }

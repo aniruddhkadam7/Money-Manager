@@ -330,11 +330,42 @@ function RestoreDialog({ drive, undo, account, onClose }: { drive: DriveState; u
   );
 }
 
+/** When the nightly backup runs next, in India time: "today, 3 am" before 3 am, "tomorrow, 3 am" after. */
+export const nextAutoBackup = (now = new Date()) => {
+  const hourIST = Number(new Intl.DateTimeFormat("en-IN", { hour: "numeric", hourCycle: "h23", timeZone: "Asia/Kolkata" }).format(now));
+  return hourIST < 3 ? "today, 3 am" : "tomorrow, 3 am";
+};
+
+/**
+ * The line under "Sign-in & backup": when the automatic backup runs next and when the last one was made.
+ * `refresh` changes after a Back up now, to fetch the new latest backup.
+ */
+export function useAutoBackupLine(refresh = 0): { next: string; last: string | null } | null {
+  const [latest, setLatest] = useState<string | null | undefined>(undefined);
+  const [ready, setReady] = useState(true);
+  useEffect(() => {
+    let live = true;
+    authFetch("/api/backup")
+      .then((res) => res.json().catch(() => ({})))
+      .then((body: { ready?: boolean; backups?: DriveBackup[] }) => {
+        if (!live) return;
+        setReady(!!body.ready);
+        setLatest(body.backups?.[0]?.createdTime ?? null);
+      })
+      .catch(() => live && setLatest(null));
+    return () => {
+      live = false;
+    };
+  }, [refresh]);
+  if (!ready) return null;
+  return { next: `Auto backup ${nextAutoBackup()}`, last: latest ? `Last backup ${ago(latest)}` : null };
+}
+
 /**
  * One tap, one backup: the Drive mark beside "Sign-in & backup" saves your whole data to Google Drive right away.
  * It spins while saving and ticks when done; a short message says how it went.
  */
-export function BackupNowButton({ className }: { className?: string }) {
+export function BackupNowButton({ className, onDone, label }: { className?: string; onDone?: () => void; label?: string }) {
   const toast = useToast();
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
   const run = async () => {
@@ -345,6 +376,7 @@ export function BackupNowButton({ className }: { className?: string }) {
       const body = (await res.json().catch(() => ({}))) as { backup?: DriveBackup; message?: string };
       if (body.backup) {
         setState("done");
+        onDone?.();
         toast.show({ message: `Backed up to Google Drive · ${body.backup.entries ?? 0} entries` });
         setTimeout(() => setState("idle"), 2500);
       } else {
@@ -363,15 +395,22 @@ export function BackupNowButton({ className }: { className?: string }) {
       disabled={state === "busy"}
       aria-label="Back up to Google Drive now"
       title="Back up to Google Drive now"
-      className={cn("relative grid size-9 shrink-0 place-items-center rounded-lg border bg-card transition-colors hover:bg-muted disabled:opacity-80", className)}
+      className={cn(
+        "relative flex shrink-0 items-center justify-center gap-1.5 rounded-lg border bg-card transition-colors hover:bg-muted disabled:opacity-80",
+        label ? "h-9 px-2.5 text-xs font-medium" : "size-9",
+        className,
+      )}
     >
       {state === "busy" ? (
         <Loader2 className="size-4 animate-spin text-muted-foreground" />
       ) : state === "done" ? (
         <CheckCircle2 className="size-4 text-emerald-600" />
+      ) : label ? (
+        <CloudUpload className="size-4 text-primary" />
       ) : (
         <DriveLogo className="size-4" />
       )}
+      {label && <span>{state === "busy" ? "Backing up…" : state === "done" ? "Done" : label}</span>}
     </button>
   );
 }

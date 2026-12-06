@@ -41,7 +41,7 @@ function Screen() {
 
   return (
     <div className="mx-auto grid w-full max-w-[1400px] grid-cols-1 gap-4 sm:gap-6">
-      <PageTitle>Import statement</PageTitle>
+      <PageTitle>Statements</PageTitle>
       {statements.saveError && <p className="text-sm text-destructive">{statements.saveError}</p>}
       <UploadPanel onDone={open} />
       <CardMailPanel />

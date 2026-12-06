@@ -188,9 +188,9 @@ function Picker({ onPick, onLeave }: { onPick: (type: EventType) => void; onLeav
       </DialogHeader>
       {/* A tile grid with hairlines between cells; the hint is the tooltip. */}
       <div className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border bg-border">
-        <Link href="/import" onClick={onLeave} title="Add many entries at once from a bank or card statement" className={tile} data-testid="pick-statement">
+        <Link href="/import" onClick={onLeave} title="Upload a statement, fetch card statements from Gmail, or review past imports" className={tile} data-testid="pick-statement">
           <PictureIcon name="statement" className="size-7" />
-          <span className="line-clamp-2 break-words">Upload statement</span>
+          <span className="line-clamp-2 break-words">Statements</span>
         </Link>
         {EVENT_OPTIONS.map((o) => (
           <button

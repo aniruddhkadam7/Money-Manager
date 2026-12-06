@@ -1,0 +1,230 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Run Money Manager on port 3000",
+			"type": "shell",
+			"command": "npm",
+			"args": [
+				"run",
+				"dev",
+				"--",
+				"--port",
+				"3000"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "vitest subcategories",
+			"type": "shell",
+			"command": "npx vitest run",
+			"problemMatcher": []
+		},
+		{
+			"label": "tsc check",
+			"type": "shell",
+			"command": "npx tsc --noEmit; echo TSC_DONE_$LASTEXITCODE",
+			"problemMatcher": []
+		},
+		{
+			"label": "check subcategory dashboard",
+			"type": "shell",
+			"command": "npx tsc --noEmit 2>&1 | Select-String -NotMatch '.next/types' | Select-String 'error'; npx vitest run 2>&1 | Select-String 'Test Files|Tests |FAIL'",
+			"problemMatcher": []
+		},
+		{
+			"label": "reminders tests",
+			"type": "shell",
+			"command": "npx vitest run tests/reminders.test.ts 2>&1 | Select-String 'Test Files|Tests |FAIL|Error|expected'",
+			"problemMatcher": []
+		},
+		{
+			"label": "all tests",
+			"type": "shell",
+			"command": "npx vitest run 2>&1 | Select-String 'Test Files|Tests |FAIL'",
+			"problemMatcher": []
+		},
+		{
+			"label": "check dashboard collapse",
+			"type": "shell",
+			"command": "npx tsc --noEmit 2>&1 | Select-String 'error' | Select-String -NotMatch '.next/types'; npx vitest run 2>&1 | Select-String 'Test Files|Tests |FAIL'",
+			"problemMatcher": []
+		},
+		{
+			"label": "fetch brand logos",
+			"type": "shell",
+			"command": "node scripts/fetch-brand-logos.mjs",
+			"problemMatcher": []
+		},
+		{
+			"label": "probe 1mg logo",
+			"type": "shell",
+			"command": "node scripts/tmp-1mg.mjs",
+			"problemMatcher": []
+		},
+		{
+			"label": "download 1mg logo",
+			"type": "shell",
+			"command": "node scripts/tmp-1mg.mjs.new",
+			"problemMatcher": []
+		},
+		{
+			"label": "download 1mg logo v2",
+			"type": "shell",
+			"command": "Get-Content scripts/tmp-1mg.mjs.new -Raw | node --input-type=module; Remove-Item scripts/tmp-1mg.mjs.new, scripts/tmp-1mg.mjs; Get-Item public/brands/1mg.png | Select-Object Name, Length",
+			"problemMatcher": []
+		},
+		{
+			"label": "convert 1mg logo to png",
+			"type": "shell",
+			"command": "Add-Type -AssemblyName System.Drawing; $tmp = Join-Path $env:TEMP '1mg-src.img'; Invoke-WebRequest -UseBasicParsing -Uri 'https://assets.1mg.com/pwa-app/production/mweb/4.0.2/static/images/site-icons/apple-touch-icon-180x180.png' -OutFile $tmp; $img = [System.Drawing.Image]::FromFile($tmp); \"$($img.Width)x$($img.Height)\"; $img.Save((Join-Path (Get-Location) 'public\\brands\\1mg.png'), [System.Drawing.Imaging.ImageFormat]::Png); $img.Dispose(); Remove-Item $tmp; (Get-Item public\\brands\\1mg.png).Length; (Get-Content public\\brands\\1mg.png -Encoding Byte -TotalCount 8 | ForEach-Object { $_.ToString('x2') }) -join ''",
+			"problemMatcher": []
+		},
+		{
+			"label": "convert 1mg logo",
+			"type": "shell",
+			"command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tmp-1mg.ps1",
+			"problemMatcher": []
+		},
+		{
+			"label": "convert 1mg logo v2",
+			"type": "shell",
+			"command": "& ./scripts/tmp-1mg.ps1",
+			"problemMatcher": []
+		},
+		{
+			"label": "inspect 1mg icons",
+			"type": "shell",
+			"command": "node scripts/tmp-1mg.mjs",
+			"problemMatcher": []
+		},
+		{
+			"label": "convert 1mg favicon",
+			"type": "shell",
+			"command": "& ./scripts/tmp-1mg2.ps1",
+			"problemMatcher": []
+		},
+		{
+			"label": "cleanup temp scripts",
+			"type": "shell",
+			"command": "Remove-Item scripts/tmp-1mg.mjs, scripts/tmp-1mg.mjs.new, scripts/tmp-1mg.ps1, scripts/tmp-1mg2.ps1 -ErrorAction SilentlyContinue; Get-ChildItem scripts | Select-Object -ExpandProperty Name",
+			"problemMatcher": []
+		},
+		{
+			"label": "tests after 1mg",
+			"type": "shell",
+			"command": "npx vitest run 2>&1 | Select-String 'Test Files|Tests |FAIL|AssertionError'",
+			"problemMatcher": []
+		},
+		{
+			"label": "tests after flipkart",
+			"type": "shell",
+			"command": "npx vitest run 2>&1 | Select-String 'Test Files|Tests |FAIL|AssertionError|expected'; npx tsc --noEmit 2>&1 | Select-String 'error' | Select-String -NotMatch '.next/types'",
+			"problemMatcher": []
+		},
+		{
+			"label": "check nudge removal",
+			"type": "shell",
+			"command": "npx tsc --noEmit 2>&1 | Select-String 'error' | Select-String -NotMatch '.next/types'; npx vitest run 2>&1 | Select-String 'Test Files|Tests |FAIL'",
+			"problemMatcher": []
+		},
+		{
+			"label": "check budget chart",
+			"type": "shell",
+			"command": "npx tsc --noEmit 2>&1 | Select-String 'error' | Select-String -NotMatch '.next/types'; npx vitest run 2>&1 | Select-String 'Test Files|Tests |FAIL'",
+			"problemMatcher": []
+		},
+		{
+			"label": "check vertical budget chart",
+			"type": "shell",
+			"command": "npx tsc --noEmit 2>&1 | Select-String 'error' | Select-String -NotMatch '.next/types'; npx vitest run 2>&1 | Select-String 'Test Files|Tests |FAIL'",
+			"problemMatcher": []
+		},
+		{
+			"label": "check single bar chart",
+			"type": "shell",
+			"command": "npx tsc --noEmit 2>&1 | Select-String 'error' | Select-String -NotMatch '.next/types'; npx vitest run 2>&1 | Select-String 'Test Files|Tests |FAIL'",
+			"problemMatcher": []
+		},
+		{
+			"label": "check animated budget chart",
+			"type": "shell",
+			"command": "npx tsc --noEmit 2>&1 | Select-String 'error' | Select-String -NotMatch '.next/types'; npx vitest run 2>&1 | Select-String 'Test Files|Tests |FAIL'",
+			"problemMatcher": []
+		},
+		{
+			"label": "check compact budget chart",
+			"type": "shell",
+			"command": "npx tsc --noEmit 2>&1 | Select-String 'error' | Select-String -NotMatch '.next/types'; npx vitest run 2>&1 | Select-String 'Test Files|Tests |FAIL'",
+			"problemMatcher": []
+		},
+		{
+			"label": "tsc dense labels",
+			"type": "shell",
+			"command": "npx tsc --noEmit 2>&1 | Select-String 'error' | Select-String -NotMatch '.next/types'",
+			"problemMatcher": []
+		},
+		{
+			"label": "git status deploy info",
+			"type": "shell",
+			"command": "git status --short | Select-Object -First 40; git remote -v; git branch --show-current; Test-Path .vercel; Get-Content package.json | Select-String 'deploy|vercel'",
+			"problemMatcher": []
+		},
+		{
+			"label": "commit push deploy",
+			"type": "shell",
+			"command": "npx tsc --noEmit 2>&1 | Select-String 'error' | Select-String -NotMatch '.next/types'; npx vitest run 2>&1 | Select-String 'Test Files|Tests |FAIL'; git add components lib tests public; git commit -q -m \"Subcategories, 1mg/Flipkart brands, bill dedupe, budget bar chart\" -m \"Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\"; git push origin main 2>&1 | Select-Object -Last 3; npx vercel --prod --yes 2>&1 | Select-Object -Last 8",
+			"problemMatcher": []
+		},
+		{
+			"label": "commit and push 2",
+			"type": "shell",
+			"command": "npx tsc --noEmit 2>&1 | Select-String 'error' | Select-String -NotMatch '.next/types'; npx vitest run 2>&1 | Select-String 'Test Files|Tests |FAIL'; git add components lib tests public; git commit -q -F .commitmsg.tmp; Remove-Item .commitmsg.tmp; git push origin main 2>&1 | Select-Object -Last 3; git log --oneline -1",
+			"problemMatcher": []
+		},
+		{
+			"label": "vercel deploy",
+			"type": "shell",
+			"command": "npx vercel --prod --yes 2>&1 | Select-Object -Last 10",
+			"problemMatcher": []
+		},
+		{
+			"label": "wait a bit",
+			"type": "shell",
+			"command": "Start-Sleep -Seconds 90; git log --oneline -1",
+			"problemMatcher": []
+		},
+		{
+			"label": "wait more",
+			"type": "shell",
+			"command": "Start-Sleep -Seconds 120; 'waited'",
+			"problemMatcher": []
+		},
+		{
+			"label": "vercel whoami",
+			"type": "shell",
+			"command": "npx vercel whoami 2>&1 | Select-Object -Last 5; Get-Content .vercel\\project.json",
+			"problemMatcher": []
+		},
+		{
+			"label": "vercel presence",
+			"type": "shell",
+			"command": "Get-Command vercel -ErrorAction SilentlyContinue | Select-Object Source; Test-Path node_modules\\.bin\\vercel.cmd; Get-Content .vercel\\project.json; Get-Content vercel.json -ErrorAction SilentlyContinue",
+			"problemMatcher": []
+		},
+		{
+			"label": "vercel whoami yes",
+			"type": "shell",
+			"command": "npx --yes vercel@latest whoami 2>&1 | Select-Object -Last 5",
+			"problemMatcher": []
+		},
+		{
+			"label": "vercel deploy prod",
+			"type": "shell",
+			"command": "npx --yes vercel@latest --prod --yes 2>&1 | Select-Object -Last 12",
+			"problemMatcher": []
+		}
+	]
+}

@@ -66,23 +66,38 @@ export async function handleAdvisor(req: Request, env: Record<string, string | u
       const beat = setInterval(() => {
         if (!started) send(HEARTBEAT);
       }, 4000);
-      try {
-        const stream = await client.chat.completions.create({
+      // Friday may look things up on the web by itself (today's rates, prices, tax limits); see THE WEB in the prompt.
+      const ask = (web: boolean) =>
+        client.responses.create({
           model,
           stream: true,
           ...(supportsTemperature(model) ? { temperature: 0.3 } : {}),
-          messages: [
-            { role: "system", content: ADVISOR_PROMPT },
-            { role: "system", content: `SNAPSHOT (today ${String(snapshot.today ?? "")}):\n${figures}` },
+          ...(web ? { tools: [{ type: "web_search" as const, user_location: { type: "approximate" as const, country: "IN" } }] } : {}),
+          instructions: ADVISOR_PROMPT,
+          input: [
+            { role: "system" as const, content: `SNAPSHOT (today ${String(snapshot.today ?? "")}):\n${figures}` },
             ...(voice ? [{ role: "system" as const, content: VOICE_PROMPT }] : []),
             ...messages,
           ],
         });
-        for await (const chunk of stream) {
-          const piece = chunk.choices[0]?.delta?.content;
-          if (!piece) continue;
-          started = true;
-          send(piece);
+      try {
+        let stream;
+        try {
+          stream = await ask(true);
+        } catch (err) {
+          // A model that can't search (400): answer without the web rather than not at all.
+          if ((err as { status?: unknown })?.status !== 400) throw err;
+          console.error("advisor: web search refused, answering without it");
+          stream = await ask(false);
+        }
+        for await (const event of stream) {
+          if (event.type === "response.output_text.delta") {
+            if (!event.delta) continue;
+            started = true;
+            send(event.delta);
+          } else if (event.type === "response.failed" || event.type === "error") {
+            throw Object.assign(new Error("response failed"), { status: 0 });
+          }
         }
       } catch (err) {
         const status = typeof (err as { status?: unknown })?.status === "number" ? (err as { status: number }).status : 0;

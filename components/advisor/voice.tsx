@@ -386,7 +386,7 @@ function liveInstructions(s: AdvisorSnapshot, full: boolean): string {
 }
 
 /** The last word for a live conversation: everything said is read aloud as it's written. */
-const LIVE_RULES = `LIVE VOICE (most important): everything you write is read aloud word for word, as you write it. Write plain spoken sentences only. Never write asterisks, hashes, bullets, dashes as list marks, table bars, emoji or the rupee sign: write "rupees" as a word ("1 lakh 20 thousand rupees"). No lists or tables: say it in 1 to 3 short sentences, then stop and listen.`;
+const LIVE_RULES = `LIVE VOICE (most important): everything you write is read aloud word for word, as you write it. Write plain spoken sentences only. Never write asterisks, hashes, bullets, dashes as list marks, table bars, emoji or the rupee sign: write "rupees" as a word ("1 lakh 20 thousand rupees"). No lists or tables: say it in 1 to 3 short sentences, then stop and listen. You can't search the web while talking: for today's rates or prices, give what you know as approximate and offer to look it up in the typed chat.`;
 
 /** Lookups Friday may call during a live conversation (run here, on your own figures). */
 function lookups(s: AdvisorSnapshot): AgentFunction[] {
