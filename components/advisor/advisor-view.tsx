@@ -111,8 +111,13 @@ export function AdvisorView() {
     document.addEventListener("scroll", onScroll, { capture: true, passive: true });
     return () => document.removeEventListener("scroll", onScroll, { capture: true });
   }, []);
+  // To the very bottom of the page, padding included, so the last line sits above the message box and the tab bar
+  // (lining up the end of the chat with the screen's edge would leave it under them).
+  const toBottom = (behavior: ScrollBehavior = "auto") => {
+    for (const el of new Set([document.scrollingElement, document.body])) el?.scrollTo({ top: el.scrollHeight, behavior });
+  };
   useEffect(() => {
-    if (follow.current) end.current?.scrollIntoView({ block: "end" });
+    if (follow.current) toBottom();
   }, [messages]);
 
   // The message box grows with what's typed, up to a few lines.
@@ -323,15 +328,15 @@ export function AdvisorView() {
         </div>
       )}
       {/* Room under the last message for the message box (a new chat needs none: it's sized to fit). */}
-      <div ref={end} className={empty ? "h-0" : "h-16 sm:h-20"} />
+      <div ref={end} className={empty ? "h-0" : "h-20"} />
 
       {/* The message box: fixed at the bottom, above the tab bar on phones. */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-30 px-4 sm:bottom-4">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(max(0.5rem,calc(env(safe-area-inset-bottom)_-_1rem))_+_4.5rem)] z-30 px-4 sm:bottom-4">
         <div className="pointer-events-auto relative mx-auto max-w-3xl">
           {!atBottom && !empty && (
             <button
               type="button"
-              onClick={() => end.current?.scrollIntoView({ behavior: "smooth", block: "end" })}
+              onClick={() => toBottom("smooth")}
               aria-label="Scroll to the latest"
               className="absolute -top-12 left-1/2 grid size-9 -translate-x-1/2 place-items-center rounded-full border bg-card shadow-md"
             >

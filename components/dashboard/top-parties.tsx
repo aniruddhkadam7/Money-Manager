@@ -7,11 +7,12 @@ import { formatBps, formatExactINR, formatHeadlineINR } from "@/lib/charts/forma
 import { formatDayMonth } from "@/lib/domain/dates";
 import { firstActivityDate } from "@/lib/finance/series";
 import { incomeSources } from "@/lib/finance/sources";
-import type { FinancialState, PersonSummary } from "@/lib/finance/state";
+import type { AccountBalance, FinancialState, PersonSummary } from "@/lib/finance/state";
 import { brandFor } from "@/lib/finance/brands";
 import { CategoryIcon } from "../category-icon";
 import { PartyLogo } from "../brand-logo";
 import { PersonAvatar } from "../money/person-photo";
+import { AccountLogo, useBankHints } from "../account-logo";
 import { usePersonSheet } from "../money/person-sheet-provider";
 import { ChartCard, EmptyChart, RangeTabs } from "../charts/primitives";
 import { cn } from "@/lib/utils";
@@ -166,10 +167,15 @@ function IncomeSourcesCard() {
   );
 }
 
-/** People who owe me (my borrowers) or whom I owe (my lenders). */
-function PeopleCard({ title, side, people }: { title: string; side: "borrowers" | "lenders"; people: PersonSummary[] }) {
+/** Credit cards with something owed on them, as of now: every card spend recorded, less what's been paid to it. */
+const owedCards = (accounts: AccountBalance[]) =>
+  accounts.filter((a) => a.account.type === "credit_card" && a.balanceMinor > 0).sort((a, b) => b.balanceMinor - a.balanceMinor);
+
+/** People who owe me (my borrowers) or whom I owe (my lenders). "Who you owe" also lists what's owed on credit cards. */
+function PeopleCard({ title, side, people, cards = [] }: { title: string; side: "borrowers" | "lenders"; people: PersonSummary[]; cards?: AccountBalance[] }) {
   const mine = side === "borrowers";
   const { openPerson } = usePersonSheet();
+  const bankOf = useBankHints();
   const rows = people
     .map((p) => ({
       person: p.person,
@@ -181,7 +187,16 @@ function PeopleCard({ title, side, people }: { title: string; side: "borrowers" 
     .sort((a, b) => b.outstanding - a.outstanding);
   // Every open balance is listed: a debt shouldn't hide behind "+N more".
   const shown = rows;
-  const total = rows.reduce((t, r) => t + r.outstanding, 0);
+  const total = rows.reduce((t, r) => t + r.outstanding, 0) + cards.reduce((t, c) => t + c.balanceMinor, 0);
+  // Bars are measured against the biggest single balance, person or card.
+  const biggest = Math.max(rows[0]?.outstanding ?? 0, cards[0]?.balanceMinor ?? 0, 1);
+  // What the total is made of: "to 2 people", "on 1 card", or both.
+  const whom = [
+    rows.length > 0 && `${mine ? "by" : "to"} ${rows.length} ${rows.length === 1 ? "person" : "people"}`,
+    cards.length > 0 && `on ${cards.length} ${cards.length === 1 ? "card" : "cards"}`,
+  ]
+    .filter(Boolean)
+    .join(" and ");
 
   return (
     <ChartCard
@@ -192,14 +207,16 @@ function PeopleCard({ title, side, people }: { title: string; side: "borrowers" 
         </Link>
       }
     >
-      {shown.length === 0 ? (
+      {shown.length + cards.length === 0 ? (
         <EmptyChart height={120}>{mine ? "Nobody owes you money right now." : "You don't owe anyone right now."}</EmptyChart>
       ) : (
         <>
-          <p className="mb-2 text-xs text-slate-500">
-            <span className="text-base font-semibold tabular-nums text-slate-900">{formatHeadlineINR(total)}</span>{" "}
-            <span className="max-sm:hidden">{mine ? `owed to you by ${rows.length} ${rows.length === 1 ? "person" : "people"}` : `owed by you to ${rows.length} ${rows.length === 1 ? "person" : "people"}`}</span>
-          </p>
+          {/* The total, and what it adds up (phones too, where the two cards sit side by side). */}
+          <div className="mb-2 grid gap-0.5">
+            <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Total</span>
+            <span className={cn("text-lg font-bold leading-tight tabular-nums sm:text-xl", mine ? "text-indigo-600" : "text-rose-600")}>{formatExactINR(total)}</span>
+            <span className="text-[11px] text-slate-500 sm:text-xs">{mine ? `Owed to you ${whom}` : `You owe ${whom}`}</span>
+          </div>
           <ul className="grid grid-cols-1 gap-0.5">
             {shown.map((r) => (
               <Row
@@ -213,10 +230,25 @@ function PeopleCard({ title, side, people }: { title: string; side: "borrowers" 
                     : `${mine ? "Lent" : "Borrowed"} ${formatExactINR(r.original)}`
                 }
                 amount={formatExactINR(r.outstanding)}
-                ratio={r.outstanding / shown[0].outstanding}
+                ratio={r.outstanding / biggest}
                 color={mine ? "#6366f1" : "#e11d48"}
               />
             ))}
+            {cards.map((c) => {
+              const limit = c.account.creditLimitMinor;
+              return (
+                <Row
+                  key={c.account.id}
+                  href={activityHref({ account: c.account.id })}
+                  lead={<AccountLogo account={c.account} bankHint={bankOf(c.account.id)} />}
+                  title={c.account.name}
+                  caption={limit ? `Card bill so far · ${formatBps(Math.round((c.balanceMinor / limit) * 10_000))} of limit used` : "Card bill so far, updated with every spend"}
+                  amount={formatExactINR(c.balanceMinor)}
+                  ratio={c.balanceMinor / biggest}
+                  color="#7c3aed"
+                />
+              );
+            })}
           </ul>
         </>
       )}
@@ -226,13 +258,14 @@ function PeopleCard({ title, side, people }: { title: string; side: "borrowers" 
 
 /** Whether any of the three cards has something to show (otherwise the row is hidden). */
 export function hasPartyData(state: FinancialState, hasIncome: boolean): boolean {
-  return hasIncome || state.people.some((p) => p.owedToMe.outstandingMinor > 0 || p.iOwe.outstandingMinor > 0);
+  return hasIncome || state.people.some((p) => p.owedToMe.outstandingMinor > 0 || p.iOwe.outstandingMinor > 0) || owedCards(state.accounts).length > 0;
 }
 
 export function TopParties({ state }: { state: FinancialState }) {
   // Phones: income sources repeat "Where you earned" just above, so only the two people cards show, side by side,
   // and only when someone owes or is owed something.
-  const open = state.people.some((p) => p.owedToMe.outstandingMinor > 0 || p.iOwe.outstandingMinor > 0);
+  const cards = owedCards(state.accounts);
+  const open = cards.length > 0 || state.people.some((p) => p.owedToMe.outstandingMinor > 0 || p.iOwe.outstandingMinor > 0);
   const people = cn("min-w-0 [&>section]:h-full", !open && "max-md:hidden");
   return (
     <div className="col-span-full grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
@@ -243,7 +276,7 @@ export function TopParties({ state }: { state: FinancialState }) {
         <PeopleCard title="Who owes you" side="borrowers" people={state.people} />
       </div>
       <div className={people}>
-        <PeopleCard title="Who you owe" side="lenders" people={state.people} />
+        <PeopleCard title="Who you owe" side="lenders" people={state.people} cards={cards} />
       </div>
     </div>
   );
