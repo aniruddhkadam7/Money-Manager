@@ -7,7 +7,7 @@ import Link from "next/link";
 import { PictureIcon } from "../picture-icon";
 import { isBrokerAccount } from "@/lib/brokers/broker-account";
 import { useUrlTab } from "../use-url-tab";
-import { Calculator, CheckCircle2, HandCoins, Pencil, Plus } from "lucide-react";
+import { Calculator, CreditCard, HandCoins, Landmark, Plus, UsersRound, Wallet, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { bankBrandFor } from "@/lib/finance/bank-logos";
@@ -19,9 +19,8 @@ import { useEventDialog } from "../events/event-dialog";
 import { useQuickRepaymentReceived } from "../events/quick-repay";
 import { useFinance } from "../finance-provider";
 import { AccountLogo, useBankHints } from "../account-logo";
-import { RangeTabs } from "../charts/primitives";
 import { PageTitle } from "../page-title";
-import { statementMatches, useAccountMasks, useBalances, useCardUsage, useStatementChecks, type StatementCheck } from "../statements/use-statement-checks";
+import { useAccountMasks, useBalances, useCardUsage, useStatementChecks, type StatementCheck } from "../statements/use-statement-checks";
 import { ACCOUNT_TYPE_INFO, AccountDialog, InlineAccountForm, type AddableAccountType } from "./account-dialog";
 import { PeopleList } from "./manage-lists";
 import { PersonAvatar } from "./person-photo";
@@ -36,14 +35,41 @@ import { useSessionState } from "@/lib/use-session-state";
 /** Phones show the page a part at a time, like a phone app's tabs; wider screens show it all. (Categories and
  * Start over are in the profile's settings.) */
 type Tab = "accounts" | "cards" | "loans" | "lent" | "people";
-const TABS: { value: Tab; label: string }[] = [
-  { value: "accounts", label: "Accounts" },
-  { value: "cards", label: "Cards" },
-  { value: "loans", label: "Loans" },
+const TABS: { value: Tab; label: string; icon: LucideIcon }[] = [
+  { value: "accounts", label: "Accounts", icon: Wallet },
+  { value: "cards", label: "Cards", icon: CreditCard },
+  { value: "loans", label: "Loans", icon: Landmark },
   // What you've lent and are owed, beside what you owe (Loans).
-  { value: "lent", label: "Lent" },
-  { value: "people", label: "People" },
+  { value: "lent", label: "Lent", icon: HandCoins },
+  { value: "people", label: "People", icon: UsersRound },
 ];
+
+/** The phone's tabs: the full width in equal parts, each an icon over its name; the open one in the app's green. */
+function MoneyTabs({ value, onChange }: { value: Tab; onChange: (tab: Tab) => void }) {
+  return (
+    <div role="tablist" aria-label="Show" className="grid grid-cols-5 gap-1 rounded-2xl border bg-card/80 p-1 shadow-sm backdrop-blur">
+      {TABS.map(({ value: v, label, icon: Icon }) => {
+        const on = v === value;
+        return (
+          <button
+            key={v}
+            role="tab"
+            type="button"
+            aria-selected={on}
+            onClick={() => onChange(v)}
+            className={cn(
+              "flex min-w-0 flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+              on ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/25" : "text-slate-500 hover:bg-muted hover:text-slate-800",
+            )}
+          >
+            <Icon className="size-[18px]" strokeWidth={on ? 2.25 : 1.75} aria-hidden />
+            <span className="max-w-full truncate">{label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 /** Which tab a /money#section link lands on. */
 // "owe" (money you owe people) is part of Loans now.
 const TAB_OF: Record<string, Tab> = { owed: "lent", owe: "loans", "cards-loans": "cards", loans: "loans" };
@@ -143,20 +169,23 @@ function InvestmentsCard({ className }: { className?: string }) {
           <li>
             <Link href="/investments" className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/40 sm:px-5">
               <PictureIcon name="stocks" tile />
+              {/* Straight to the point: what it is and how many on the left; worth now and the gain or loss on the right. */}
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">Shares</span>
                 <span className="block truncate text-sm text-muted-foreground">
-                  {shares.length <= 3 ? shares.map((h) => h.account.name).join(", ") : `${shares.length} stocks`} · at today&apos;s price
+                  {shares.length} {shares.length === 1 ? "stock" : "stocks"}
                 </span>
+              </span>
+              <span className="shrink-0 text-right tabular-nums">
+                <span className="block font-semibold">{formatRupees(sharesValue)}</span>
                 {sharesGain !== 0 && (
-                  <span className={cn("block truncate text-xs tabular-nums", gainTone(sharesGain))}>
+                  <span className={cn("block text-xs font-medium", gainTone(sharesGain))} title={`On ${formatRupees(sharesCost)} invested`}>
                     {sharesGain > 0 ? "+" : "−"}
                     {formatRupees(Math.abs(sharesGain))}
-                    {pctOf(sharesGain, sharesCost)} on {formatRupees(sharesCost)} invested
+                    {pctOf(sharesGain, sharesCost)}
                   </span>
                 )}
               </span>
-              <span className="shrink-0 text-right font-semibold tabular-nums">{formatRupees(sharesValue)}</span>
             </Link>
           </li>
         )}
@@ -166,7 +195,7 @@ function InvestmentsCard({ className }: { className?: string }) {
               <PictureIcon name="invest" tile />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{h.account.name}</span>
-                <span className="block truncate text-sm text-muted-foreground">Investment · current value</span>
+                <span className="block truncate text-sm text-muted-foreground">Current value</span>
               </span>
               <span className="shrink-0 text-right font-semibold tabular-nums">{formatRupees(h.valueMinor)}</span>
             </Link>
@@ -239,7 +268,7 @@ export function MoneyView() {
       <PageTitle>Money</PageTitle>
 
       <div className="sm:hidden">
-        <RangeTabs label="Show" value={tab} options={TABS} onChange={setTab} />
+        <MoneyTabs value={tab} onChange={setTab} />
       </div>
 
       {SECTIONS.map((section) => {
@@ -425,7 +454,6 @@ export function MoneyView() {
                     startingCash={account.type === "cash" && balanceMinor < 0 ? -balanceMinor : undefined}
                     caption={usage ? "available" : account.type === "loan" ? "owed" : undefined}
                     statement={account.type === "bank" || account.type === "cash" ? statements.get(account.id) : undefined}
-                    onEdit={() => setDialog({ open: true, editing: account })}
                   >
                     {account.type === "loan" && (
                       <LoanPanel
@@ -585,7 +613,6 @@ export function MoneyView() {
 }
 
 /** "1 Dec" this year, "1 Dec 2025" otherwise: short enough for an account row. */
-const shortDate = (iso: string) => (iso.slice(0, 4) === String(new Date().getFullYear()) ? formatDayMonth(iso) : formatDisplayDate(iso));
 
 function AccountRow({
   account,
@@ -596,7 +623,6 @@ function AccountRow({
   startingCash,
   caption,
   statement,
-  onEdit,
   children,
 }: {
   account: Account;
@@ -608,11 +634,9 @@ function AccountRow({
   startingCash?: number;
   caption?: string;
   statement?: StatementCheck;
-  onEdit: () => void;
   /** More about it, under the row (a loan's EMI and schedule). */
   children?: ReactNode;
 }) {
-  const off = statement ? !statementMatches(statement) : false;
   // The account number's last digits, so two accounts at one bank (two Kotak accounts) are told apart.
   const mask = useAccountMasks().get(account.id) ?? statement?.accountMask;
   return (
@@ -631,18 +655,8 @@ function AccountRow({
         </p>
         <p className="truncate text-sm text-muted-foreground">{detail}</p>
         {startingCash !== undefined && (
-          <p className="mt-0.5 truncate text-xs text-amber-700" data-testid="starting-cash" title="Tap the pencil and enter how much cash you had before these entries.">
+          <p className="mt-0.5 truncate text-xs text-amber-700" data-testid="starting-cash" title="Open it and edit it to enter how much cash you had before these entries.">
             {formatRupees(startingCash)} spent · set your starting cash
-          </p>
-        )}
-        {statement && !off && (
-          <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-emerald-700" data-testid="statement-balance">
-            <CheckCircle2 className="size-3.5 shrink-0" /> {statement.source === "kotak" ? "Kotak Neo sync" : "Matches bank"} · {shortDate(statement.date)}
-          </p>
-        )}
-        {statement && off && (
-          <p className="mt-0.5 truncate text-xs text-amber-700" data-testid="statement-gap" title="The balance follows the bank statement; your entries up to that day add up to a different amount.">
-            {statement.source === "kotak" ? "Kotak Neo sync" : "Statement"} {shortDate(statement.date)} · {formatRupees(statement.closingMinor - statement.appMinor)} not in entries
           </p>
         )}
       </div>
@@ -654,9 +668,6 @@ function AccountRow({
       <Link href={`/activity?account=${account.id}`} className="hidden text-sm font-medium text-emerald-700 hover:underline sm:inline">
         Entries
       </Link>
-      <Button variant="ghost" size="icon" aria-label={`Edit ${account.name}`} title="Edit" onClick={onEdit}>
-        <Pencil />
-      </Button>
       </div>
       {children}
     </li>

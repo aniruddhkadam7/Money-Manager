@@ -385,16 +385,17 @@ function Breakdown({
 }
 
 /** Donut with a 2px card-coloured gap between slices; the pointed-at slice pulls out a little. Total in the hole. */
-export function Donut({ slices, total, centerMinor, active, onHover }: { slices: Slice[]; total: number; /** The total printed in the hole. */ centerMinor: number; active: string | null; onHover: (id: string | null) => void }) {
-  const size = 176;
-  const outer = 76;
-  const inner = 48;
+export function Donut({ slices, total, centerMinor, active, onHover, size = 176, label = "Share of each category" }: { slices: Slice[]; total: number; /** The total printed in the hole. */ centerMinor: number; active: string | null; onHover: (id: string | null) => void; /** Width and height; the ring scales with it. */ size?: number; label?: string }) {
+  const outer = (size * 76) / 176;
+  const inner = (size * 48) / 176;
+  // Smaller rings keep the hole's text readable: it shrinks less than the ring.
+  const small = size < 150;
   const c = size / 2;
   const at = (radius: number, a: number) => `${c + radius * Math.cos(a)},${c + radius * Math.sin(a)}`;
   let angle = -Math.PI / 2;
 
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Share of each category" className="shrink-0 overflow-visible">
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label} className="shrink-0 overflow-visible">
       {slices.map((s) => {
         const sweep = total > 0 ? (s.amount / total) * Math.PI * 2 : 0;
         const start = angle;
@@ -406,7 +407,7 @@ export function Donut({ slices, total, centerMinor, active, onHover }: { slices:
           return <circle key={s.id} cx={c} cy={c} r={(outer + inner) / 2} fill="none" stroke={s.color} strokeWidth={outer - inner} {...handlers} />;
         }
         const mid = (start + end) / 2;
-        const pull = active === s.id ? 5 : 0;
+        const pull = active === s.id ? (small ? 3 : 5) : 0;
         const large = sweep > Math.PI ? 1 : 0;
         return (
           <path
@@ -425,10 +426,10 @@ export function Donut({ slices, total, centerMinor, active, onHover }: { slices:
           </path>
         );
       })}
-      <text x={c} y={c - 5} textAnchor="middle" fontSize="11" className="fill-muted-foreground">
+      <text x={c} y={c - (small ? 4 : 5)} textAnchor="middle" fontSize={small ? 10 : 11} className="fill-muted-foreground">
         Total
       </text>
-      <text x={c} y={c + 12} textAnchor="middle" fontSize="14" fontWeight={600} className="fill-foreground">
+      <text x={c} y={c + (small ? 10 : 12)} textAnchor="middle" fontSize={small ? 12 : 14} fontWeight={600} className="fill-foreground">
         {rupees(centerMinor)}
       </text>
     </svg>

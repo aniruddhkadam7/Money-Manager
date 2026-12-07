@@ -9,6 +9,7 @@ import { buildDashboardModel } from "@/lib/finance/dashboard-model";
 import { useEventDialog } from "../events/event-dialog";
 import { useFinance } from "../finance-provider";
 import { DueSoon } from "../reminders";
+import { CardCyclesSection } from "./card-cycles";
 import { useBalances } from "../statements/use-statement-checks";
 import { AccountsSection } from "./accounts-section";
 import { AssetsLiabilitiesSection } from "./assets-liabilities-section";
@@ -77,6 +78,9 @@ export function DashboardView() {
 
       {/* Bills coming up: card dues and renewals within days */}
       <DueSoon className="col-span-full" />
+
+      {/* Each credit card: the bill to pay now and what's building up for the next one */}
+      <CardCyclesSection className="col-span-full" />
 
       {/* Each bank account and card: logo, available balance / to pay, this month's spending */}
       <div className="col-span-full">

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { LtpResponse } from "@/lib/stocks/yahoo";
 import { authFetch } from "@/lib/cloud/client";
 import { refreshTradingDay } from "@/lib/stocks/trading-day";
+import { LIVE_EVERY_MS, loadPrices } from "@/lib/stocks/price-cache";
 import { cn } from "@/lib/utils";
 
 /** The market's headline indices, by their Yahoo symbols. Any Yahoo doesn't answer for is left out of the strip. */
@@ -16,25 +17,30 @@ const KEY = INDICES.map((i) => i.symbol).sort().join(",");
 
 const fmt = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** Index prices, once on opening and every 20 seconds while the market is trading and the page is on screen. */
+/**
+ * Index prices: on opening (from this device when the market is closed and they can't have moved), then once a
+ * minute while the market is trading and the page is on screen.
+ */
 function useIndices() {
   const [data, setData] = useState<LtpResponse | null>(null);
   useEffect(() => {
     let alive = true;
     const load = async (force = false) => {
       if (document.visibilityState !== "visible") return;
-      if (!force && !(await refreshTradingDay())) return;
+      const trading = await refreshTradingDay();
+      if (!force && !trading) return;
       try {
-        const res = await authFetch(`/api/stocks/ltp?symbols=${encodeURIComponent(KEY)}`);
-        if (!res.ok) return;
-        const body = (await res.json()) as LtpResponse;
-        if (alive) setData(body);
+        const body = await loadPrices(KEY.split(","), async (symbols) => {
+          const res = await authFetch(`/api/stocks/ltp?symbols=${encodeURIComponent(symbols)}`);
+          return res.ok ? ((await res.json()) as LtpResponse) : null;
+        });
+        if (alive && body) setData(body);
       } catch {
         // Kept as it was: the strip shows the last prices it had.
       }
     };
     void load(true);
-    const timer = setInterval(() => void load(), 20_000);
+    const timer = setInterval(() => void load(), LIVE_EVERY_MS);
     const onShow = () => void load();
     document.addEventListener("visibilitychange", onShow);
     return () => {

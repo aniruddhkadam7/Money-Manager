@@ -20,6 +20,7 @@ import { useLtp } from "./use-ltp";
 import { KotakCard } from "./kotak-sync";
 import { PortfolioOverview } from "./portfolio-overview";
 import { MarketTicker } from "./market-ticker";
+import { HoldingsTicker } from "./holdings-ticker";
 import { useSessionState } from "@/lib/use-session-state";
 import { StockLogo } from "./stock-logo";
 import { stockHref } from "./stock-view";
@@ -106,6 +107,8 @@ export function InvestmentsView() {
       <PageTitle>Investments</PageTitle>
 
       <MarketTicker />
+      {/* Your shares sliding past with their current price. */}
+      <HoldingsTicker open={open} ltp={ltp} prev={prev} />
 
       {/* The summary, as on Home: your Kotak Neo account's value, and today's P&L. */}
       <KotakCard

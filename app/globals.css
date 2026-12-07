@@ -299,3 +299,18 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .friday-orb, .friday-orb * { animation: none !important; }
 }
+
+/* ---- Holdings ticker (components/investments/holdings-ticker.tsx) ----
+   The list is drawn twice in a row and slides left by one copy's width, so it loops without a jump. It stops while
+   the pointer is on it (to read or tap a share); with reduced motion it doesn't move and scrolls by hand instead. */
+@keyframes ticker-scroll {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
+}
+.ticker-track { animation: ticker-scroll var(--ticker-duration, 40s) linear infinite; }
+.ticker:hover .ticker-track, .ticker:focus-within .ticker-track { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .ticker { overflow-x: auto; }
+  .ticker-track { animation: none !important; }
+  .ticker-track > [aria-hidden] { display: none; }
+}

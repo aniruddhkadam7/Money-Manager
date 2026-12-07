@@ -32,3 +32,6 @@ export function refreshTradingDay(): Promise<boolean> {
 
 /** The latest answer without asking again (false until known). */
 export const tradingNow = () => marketOpen() && cache?.day === istDay() && cache.traded;
+
+/** Within market hours, but already found that nothing has traded today (an exchange holiday). */
+export const closedToday = () => marketOpen() && cache?.day === istDay() && !cache.traded;

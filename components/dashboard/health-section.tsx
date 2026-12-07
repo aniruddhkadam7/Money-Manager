@@ -624,19 +624,19 @@ export function HealthSection() {
   if (!first) return null;
   return (
     <ChartCard title="Money health" action={<MonthStepper ym={ym} monthsBack={monthsBack} canGoBack={ym > first.slice(0, 7)} onChange={setMonthsBack} />}>
-      <p className="-mt-1 mb-3 text-xs text-muted-foreground">{monthsBack > 0 ? `As at ${formatDisplayDate(asOf)}, the month's last day` : "As of today"}</p>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="money-health">
+      <p className="-mt-1 mb-2 text-xs text-muted-foreground">{monthsBack > 0 ? `As at ${formatDisplayDate(asOf)}, the month's last day` : "As of today"}</p>
+      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2" data-testid="money-health">
         {tiles.map((t) => (
           <Link
             key={t.key}
             href={`/health?r=${t.key}&m=${monthsBack}`}
             aria-label={`${t.label}: ${t.value}. See it in detail, month by month.`}
-            className="min-w-0 rounded-xl border bg-card px-3 py-2.5 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-w-0 rounded-lg border bg-card px-2.5 py-1.5 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
             data-testid={`health-${t.key}`}
           >
-            <div className="truncate text-xs text-muted-foreground">{t.label}</div>
-            <div className="mt-0.5 truncate text-base font-semibold tabular-nums sm:text-lg">{t.value}</div>
-            <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+            <div className="truncate text-[11px] leading-tight text-muted-foreground">{t.label}</div>
+            <div className="truncate text-[15px] font-semibold leading-snug tabular-nums sm:text-base">{t.value}</div>
+            <div className="truncate text-[11px] leading-tight text-muted-foreground">
               <span className={cn("font-medium", TONE_TEXT[t.tone])}>{STATUS[t.tone]}</span> · {t.sub}
             </div>
           </Link>
