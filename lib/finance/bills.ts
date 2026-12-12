@@ -37,6 +37,11 @@ export interface BillsData {
   stopped?: Record<string, StoppedSubscription>;
   /** Subscriptions you said are on autopay: they renew by themselves, so they stay tracked. By the same key. */
   autopay?: Record<string, true>;
+  /**
+   * Card bills you said are paid though no payment to the card is in your entries: by `card:<accountId>`, the due date
+   * of the bill you marked. It holds for that bill only, so the next statement's bill shows up as usual.
+   */
+  paid?: Record<string, string>;
 }
 
 export interface StoppedSubscription {
@@ -111,7 +116,7 @@ export function setBillDue(data: BillsData, link: { billId?: string; name: strin
 const KEY = "money-manager:v1:bills";
 const listeners = new Set<() => void>();
 let cached: { raw: string | null; data: BillsData } | null = null;
-const EMPTY: BillsData = { bills: [], overrides: {}, stopped: {}, autopay: {} };
+const EMPTY: BillsData = { bills: [], overrides: {}, stopped: {}, autopay: {}, paid: {} };
 
 const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
@@ -125,6 +130,7 @@ function read(): BillsData {
       bills: (parsed.bills ?? []).filter((b): b is Bill => !!b && typeof b.id === "string" && typeof b.name === "string" && isDate(b.dueDate) && b.repeat in REPEAT_LABEL),
       overrides: Object.fromEntries(Object.entries(parsed.overrides ?? {}).filter(([, o]) => isDate(o?.from) && isDate(o?.to))),
       autopay: Object.fromEntries(Object.entries(parsed.autopay ?? {}).filter(([, v]) => v === true)),
+      paid: Object.fromEntries(Object.entries(parsed.paid ?? {}).filter(([, v]) => isDate(v))),
       stopped: Object.fromEntries(
         Object.entries(parsed.stopped ?? {}).flatMap(([k, v]): [string, StoppedSubscription][] =>
           typeof v === "string" ? [[k, { name: v, lastDate: "9999-12-31" }]] : v && typeof v.name === "string" && isDate(v.lastDate) ? [[k, v]] : [],

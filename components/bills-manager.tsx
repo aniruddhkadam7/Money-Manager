@@ -9,9 +9,12 @@ import { formatExactINR } from "@/lib/charts/format";
 import { formatDayMonth } from "@/lib/domain/dates";
 import { minorToInputString, parseAmountToMinor } from "@/lib/domain/money";
 import { currentBills, markPaid, newBill, REPEAT_LABEL, updateBills, useBills, type Bill, type Repeat } from "@/lib/finance/bills";
+import { possibleBillPayments } from "@/lib/finance/card-spend";
 import { dueWording, type Reminder } from "@/lib/finance/reminders";
+import type { FinancialEvent } from "@/lib/finance/types";
 import { cn } from "@/lib/utils";
 import { useFinance } from "./finance-provider";
+import { useEventDialog } from "./events/event-dialog";
 import { ReminderLogo } from "./reminder-logo";
 import { useReminders } from "./reminders";
 import { useToast } from "./toast";
@@ -249,6 +252,113 @@ export function DateDialog({ reminder, onClose }: { reminder: Reminder; onClose:
           </Button>
           <Button type="button" disabled={!valid} onClick={() => save(date)}>
             Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * A card's bill that your entries show as unpaid: link the entry that paid it (spending from the bank that was really
+ * the bill), record the payment, or say it's paid so the reminder goes for this bill.
+ */
+export function CardPaidDialog({ reminder, onClose }: { reminder: Reminder; onClose: () => void }) {
+  const { book, updateEvent } = useFinance();
+  const { openAdd } = useEventDialog();
+  const toast = useToast();
+  const cardId = reminder.accountId!;
+  const card = book.accounts.find((a) => a.id === cardId);
+  const after = reminder.statementDate ?? "0000-00-00";
+  const candidates = possibleBillPayments(book, after, [reminder.amountMinor, reminder.minimumMinor ?? 0]).slice(0, 5);
+  const accountName = (id: string) => book.accounts.find((a) => a.id === id)?.name ?? "";
+
+  const link = (e: FinancialEvent) => {
+    if (e.type !== "expense") return;
+    const result = updateEvent(e.id, {
+      type: "transfer",
+      date: e.date,
+      fromAccountId: e.accountId,
+      toAccountId: cardId,
+      amountMinor: e.amountMinor,
+      ...(e.description ? { description: e.description } : {}),
+      ...(e.note ? { note: e.note } : {}),
+      ...(e.sources ? { sources: e.sources } : {}),
+      ...(e.offStatement ? { offStatement: true } : {}),
+    });
+    if (!result.ok) {
+      toast.show({ message: result.issues[0]?.message ?? "Couldn't change that entry.", duration: 6000 });
+      return;
+    }
+    toast.show({
+      message: `Counted ${formatExactINR(e.amountMinor)} as a payment to ${card?.name ?? "the card"}.`,
+      actionLabel: "Undo",
+      onAction: () => {
+        const { id: _id, createdAt: _c, updatedAt: _u, ...draft } = e;
+        updateEvent(e.id, draft);
+      },
+      duration: 8000,
+    });
+    onClose();
+  };
+
+  const record = () => {
+    onClose();
+    openAdd("transfer", { toAccountId: cardId, amountMinor: reminder.amountMinor, description: `${card?.name ?? "Card"} bill` });
+  };
+
+  const markPaidAnyway = () => {
+    const key = reminder.baseKey;
+    const due = reminder.originalDate;
+    updateBills((d) => ({ ...d, paid: { ...d.paid, [key]: due } }));
+    toast.show({
+      message: `${reminder.title} marked paid.`,
+      actionLabel: "Undo",
+      onAction: () => updateBills((d) => ({ ...d, paid: Object.fromEntries(Object.entries(d.paid ?? {}).filter(([k]) => k !== key)) })),
+      duration: 6000,
+    });
+    onClose();
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{reminder.title}</DialogTitle>
+          <DialogDescription>
+            {formatExactINR(reminder.amountMinor)} due {formatDayMonth(reminder.originalDate)}. A payment counts when it&apos;s a transfer to{" "}
+            {card?.name ?? "the card"} made after the statement
+            {reminder.statementDate ? ` of ${formatDayMonth(reminder.statementDate)}` : ""}, and your entries don&apos;t show one yet.
+          </DialogDescription>
+        </DialogHeader>
+        {candidates.length > 0 && (
+          <div className="grid gap-1">
+            <p className="text-sm font-medium">Was it one of these?</p>
+            <ul className="grid divide-y rounded-xl border">
+              {candidates.map((e) => (
+                <li key={e.id} className="flex items-center gap-3 px-3 py-2">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{e.description || "Spending"}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {formatDayMonth(e.date)} · from {accountName("accountId" in e ? e.accountId : "")}
+                    </span>
+                  </span>
+                  <span className="text-sm font-semibold tabular-nums">{formatExactINR("amountMinor" in e ? e.amountMinor : 0)}</span>
+                  <Button type="button" size="sm" variant="outline" onClick={() => link(e)}>
+                    <Check /> This one
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">It becomes a payment to the card instead of spending, so it isn&apos;t counted twice.</p>
+          </div>
+        )}
+        <DialogFooter className="flex-wrap">
+          <Button type="button" variant="ghost" className="mr-auto" onClick={markPaidAnyway}>
+            Already paid, hide it
+          </Button>
+          <Button type="button" onClick={record}>
+            <Plus /> Record payment
           </Button>
         </DialogFooter>
       </DialogContent>

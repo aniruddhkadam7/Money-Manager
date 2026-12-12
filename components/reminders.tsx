@@ -18,7 +18,7 @@ import { usePersonSheet } from "./money/person-sheet-provider";
 import { readSent, useRemindersOn, writeSent } from "@/lib/reminder-settings";
 import { pushedHere, saveReminderSchedule, subscribeToPush } from "@/lib/reminder-push";
 import { cn } from "@/lib/utils";
-import { BillsDialog, DateDialog, usePayBill } from "./bills-manager";
+import { BillsDialog, CardPaidDialog, DateDialog, usePayBill } from "./bills-manager";
 import { useFinance } from "./finance-provider";
 import { ReminderLogo } from "./reminder-logo";
 import { useStatements } from "./statements/statements-provider";
@@ -102,6 +102,7 @@ export function DueSoon({ className }: { className?: string }) {
   const { openPerson } = usePersonSheet();
   const [managing, setManaging] = useState(false);
   const [dateFor, setDateFor] = useState<Reminder | null>(null);
+  const [paidFor, setPaidFor] = useState<Reminder | null>(null);
   // Nothing near: no card at all. Dates are managed from the profile menu (Bills & due dates).
   if (reminders.length === 0) return null;
   return (
@@ -133,6 +134,11 @@ export function DueSoon({ className }: { className?: string }) {
                 <Check />
               </Button>
             )}
+            {r.kind === "card" && r.accountId && (
+              <Button size="icon" variant="ghost" aria-label={`Mark ${r.title} paid`} title="Paid" onClick={() => setPaidFor(r)}>
+                <Check />
+              </Button>
+            )}
             {r.kind === "emi" && r.accountId && (
               <Button size="icon" variant="ghost" aria-label={`Pay ${r.title}`} title="Pay EMI" onClick={() => openAdd("emi_payment", { loanId: r.accountId })}>
                 <Check />
@@ -152,6 +158,7 @@ export function DueSoon({ className }: { className?: string }) {
 
       {managing && <BillsDialog onClose={() => setManaging(false)} />}
       {dateFor && <DateDialog reminder={dateFor} onClose={() => setDateFor(null)} />}
+      {paidFor && <CardPaidDialog reminder={paidFor} onClose={() => setPaidFor(null)} />}
     </section>
   );
 }

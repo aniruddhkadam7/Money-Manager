@@ -82,6 +82,25 @@ describe("bills you add", () => {
     const next = bill("2026-11-10", "2026-11-28", 400000);
     expect(upcomingBills(book, [b, next], [], "2026-11-25", { data: moved })[0]).toMatchObject({ dueDate: "2026-11-28", moved: false });
   });
+
+  it("a card bill you marked paid goes, for that bill only", () => {
+    const b = bill("2026-10-10", "2026-10-28", 500000);
+    const marked = { bills: [], overrides: {}, paid: { "card:Card": "2026-10-28" } };
+    expect(upcomingBills(book, [b], [], "2026-10-25", { data: marked })).toEqual([]);
+    const next = bill("2026-11-10", "2026-11-28", 400000);
+    expect(upcomingBills(book, [b, next], [], "2026-11-25", { data: marked })).toEqual([expect.objectContaining({ kind: "card", dueDate: "2026-11-28", statementDate: "2026-11-10" })]);
+  });
+
+  it("finds spending from the bank that was really the card's bill", async () => {
+    const { possibleBillPayments } = await import("@/lib/finance/card-spend");
+    const ev = (id: string, date: string, amountMinor: number, description: string) =>
+      ({ id, date, createdAt: t, updatedAt: t, type: "expense", accountId: "Bank", categoryId: "other", amountMinor, description }) as never;
+    const withSpending: Book = {
+      ...book,
+      events: [ev("cred", "2026-10-20", 123400, "Dreamplug Serv"), ev("exact", "2026-10-22", 500000, "NEFT"), ev("food", "2026-10-21", 7000, "Cafe"), ev("old", "2026-10-05", 500000, "CRED")],
+    };
+    expect(possibleBillPayments(withSpending, "2026-10-10", [500000]).map((e) => e.id)).toEqual(["cred", "exact"]);
+  });
 });
 
 describe("billDatesBetween", () => {

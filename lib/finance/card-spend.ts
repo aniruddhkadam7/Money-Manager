@@ -18,6 +18,20 @@ export function billPaymentsRecordedAsSpending(book: Book): FinancialEvent[] {
   return book.events.filter((e) => e.type === "expense" && moneyAccounts.has(e.accountId) && CARD_BILL_TEXT.test(lineText(e)));
 }
 
+/**
+ * Entries that look like the payment of a card's bill but don't count as one: spending from a bank or cash account
+ * after the statement date that either names a card bill (CRED, "card payment"...) or is exactly the bill, what's
+ * left of it, or its minimum. Ones naming a card bill come first, then the newest.
+ */
+export function possibleBillPayments(book: Book, after: string, amountsMinor: number[]): FinancialEvent[] {
+  const moneyAccounts = new Set(book.accounts.filter((a) => a.type === "bank" || a.type === "cash").map((a) => a.id));
+  const amounts = new Set(amountsMinor.filter((a) => a > 0));
+  const named = (e: FinancialEvent) => CARD_BILL_TEXT.test(lineText(e));
+  return book.events
+    .filter((e) => e.type === "expense" && e.date > after && moneyAccounts.has(e.accountId) && (named(e) || amounts.has(e.amountMinor)))
+    .sort((a, b) => Number(named(b)) - Number(named(a)) || b.date.localeCompare(a.date));
+}
+
 export interface CardSpend {
   /** Put on credit cards in the period: purchases charged to a card, less refunds and cashback back onto it. */
   spentMinor: number;

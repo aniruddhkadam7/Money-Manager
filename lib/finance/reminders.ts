@@ -17,6 +17,8 @@ export interface Reminder {
   accountId?: string;
   /** Lowest payment that avoids a late fee, when the statement printed one. */
   minimumMinor?: number;
+  /** A card's bill: the statement it is from (payments to the card after this date count towards it). */
+  statementDate?: string;
   /** Which thing this is, for moving its date: `card:<id>`, `sub:<key>`, `emi:<loan id>`, or a custom bill's id. */
   baseKey: string;
   /** The date as found or added, before any move by the user. */
@@ -102,6 +104,7 @@ export function upcomingBills(
     const due: CardDue | undefined = cardDueDates(book, account.id, cardStatementBills(imports, account.id)).find((d) => d.latest);
     if (!due || due.remainingMinor <= 0) continue;
     const baseKey = `card:${account.id}`;
+    if (data.paid?.[baseKey] === due.dueDate) continue; // you said this bill is paid
     const { date, moved } = dateOf(baseKey, due.dueDate);
     const days = daysBetween(today, date);
     if (!all && (days > CARD_WINDOW_DAYS || days < -OVERDUE_LIMIT_DAYS)) continue;
@@ -114,6 +117,7 @@ export function upcomingBills(
       amountMinor: due.remainingMinor,
       accountId: account.id,
       minimumMinor: due.minimumDueMinor,
+      statementDate: due.statementDate,
       baseKey,
       originalDate: due.dueDate,
       moved,
