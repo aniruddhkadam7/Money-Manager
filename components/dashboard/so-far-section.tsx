@@ -60,13 +60,6 @@ export function SoFarSection() {
     }
     return { first, last, count: book.events.length };
   }, [book.events]);
-  // Colour slots come from the all-time ranking, so switching the period never repaints a category.
-  const slots = useMemo(() => {
-    const first = book.events.reduce((m, e) => (e.date < m ? e.date : m), todayISO());
-    const all = report(first, todayISO());
-    const rank = (list: Row[]) => new Map([...rollUpByParent(list.filter((c) => c.amountMinor > 0), categories)].sort((a, b) => b.amountMinor - a.amountMinor).map((c, i) => [c.categoryId, i] as const));
-    return { spent: rank(all.expensesByCategory), earned: rank(all.incomeByCategory.filter((c) => !MONEY_BACK_CATEGORY_IDS.has(c.categoryId))) };
-  }, [book.events, report, categories]);
   const spent = rollUpByParent([...r.expensesByCategory].filter((c) => c.amountMinor > 0), categories);
   const earned = [...r.incomeByCategory].filter((c) => c.amountMinor > 0 && !MONEY_BACK_CATEGORY_IDS.has(c.categoryId)).sort((a, b) => b.amountMinor - a.amountMinor);
   const flow = Object.values(r.cashFlow);
@@ -155,9 +148,8 @@ export function SoFarSection() {
           net={{ minor: r.expensesMinor, href: activityHref({ group: "moneyback", from, to }) }}
           getCategory={getCategory}
           hrefFor={(id) => activityHref({ group: "spending", category: id, from, to })}
-          slotOf={(id) => slots.spent.get(id)}
         />
-        <Breakdown className={cn(side !== "in" && "max-lg:hidden")} tone="in" title="Where you earned from" rows={earned} getCategory={getCategory} hrefFor={(id) => activityHref({ type: "income", category: id, from, to })} slotOf={(id) => slots.earned.get(id)} />
+        <Breakdown className={cn(side !== "in" && "max-lg:hidden")} tone="in" title="Where you earned from" rows={earned} getCategory={getCategory} hrefFor={(id) => activityHref({ type: "income", category: id, from, to })} />
       </div>
     </section>
   );
@@ -184,18 +176,11 @@ function Big({ label, value, tone, sub, href, className }: { label: string; valu
 }
 
 /**
- * Validated categorical slots (light, dark) in fixed order. A category's slot is its all-time rank,
- * so its colour never changes with the period. Beyond 7, categories fold into one grey slice.
+ * Each slice wears its category's own colour, the one on its icon everywhere else, so Rent is purple here too and
+ * never changes with the period. These validated colours stand in only when two shown categories share a colour.
+ * The period's 7 biggest get a slice each; the rest fold into one grey slice.
  */
-const SLOTS = [
-  ["#2a78d6", "#3987e5"],
-  ["#eb6834", "#d95926"],
-  ["#1baf7a", "#199e70"],
-  ["#eda100", "#c98500"],
-  ["#e87ba4", "#d55181"],
-  ["#008300", "#008300"],
-  ["#4a3aa7", "#9085e9"],
-] as const;
+const SLOTS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7"] as const;
 const REST_COLOR = "#a3a29d";
 const PHONE_ROWS = 5;
 const REST_ID = "__rest";
@@ -222,7 +207,6 @@ function Breakdown({
   net,
   getCategory,
   hrefFor,
-  slotOf,
 }: {
   className?: string;
   tone: keyof typeof TONES;
@@ -236,7 +220,6 @@ function Breakdown({
   net?: { minor: number; href: string };
   getCategory: ReturnType<typeof useFinance>["getCategory"];
   hrefFor: (id: string) => string;
-  slotOf: (id: string) => number | undefined;
 }) {
   const [hover, setHover] = useState<string | null>(null);
   // Phones list the top few; the rest open on request.
@@ -248,8 +231,21 @@ function Breakdown({
   const total = rows.reduce((t, r) => t + r.amountMinor, 0);
   const shownTotal = net?.minor ?? total;
   const moneyBack = total - shownTotal;
-  const hasOwn = (id: string) => (slotOf(id) ?? SLOTS.length) < SLOTS.length;
-  const colorOf = (id: string) => (hasOwn(id) ? SLOTS[slotOf(id)!][0] : REST_COLOR);
+  // This period's biggest categories get their own slice, in their own colour.
+  const own = useMemo(() => {
+    const colors = new Map<string, string>();
+    const used = new Set<string>();
+    const biggest = rows.filter((r) => r.amountMinor > 0).sort((a, b) => b.amountMinor - a.amountMinor).slice(0, SLOTS.length);
+    for (const r of biggest) {
+      const mine = getCategory(r.categoryId).color?.toLowerCase();
+      const color = mine && !used.has(mine) ? mine : (SLOTS.find((c) => !used.has(c)) ?? REST_COLOR);
+      used.add(color);
+      colors.set(r.categoryId, color);
+    }
+    return colors;
+  }, [rows, getCategory]);
+  const hasOwn = (id: string) => own.has(id);
+  const colorOf = (id: string) => own.get(id) ?? REST_COLOR;
 
   const restAmount = rows.filter((r) => !hasOwn(r.categoryId)).reduce((t, r) => t + r.amountMinor, 0);
   const slices: Slice[] = [

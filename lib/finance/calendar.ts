@@ -1,5 +1,6 @@
 import { addDays, daysBetween, monthEnd, monthStart, shiftMonth } from "@/lib/domain/dates";
 import type { CardDue } from "./card-bill-status";
+import { servicePaymentIds } from "./debts";
 import { periodReport } from "./state";
 import type { Book, FinancialEvent, Ledger } from "./types";
 
@@ -20,6 +21,11 @@ export interface CalendarDay {
   debtOutMinor: number;
   /** Money that came in on debts: borrowing, being paid back, a loan paid out to you. */
   debtInMinor: number;
+  /**
+   * Paid for services or goods taken on credit (a repair, a freelancer): settling a bill, not paying a loan back.
+   * Counted as spending on the day the service was recorded, so not again here.
+   */
+  servicePaidMinor: number;
   /**
    * What was charged to credit cards that day for purchases (shown apart: it's spent, but paid later with the bill).
    * Part of the day's spending, not on top of it.
@@ -66,6 +72,8 @@ export function calendarMonth(book: Book, ledger: Ledger, ym: string): CalendarD
   const counts = new Map<string, number>();
   const debts = new Map<string, { out: number; in: number }>();
   const cardSpent = new Map<string, number>();
+  const servicePaid = new Map<string, number>();
+  const servicePayments = servicePaymentIds(book.events);
   const cards = new Set(book.accounts.filter((a) => a.type === "credit_card").map((a) => a.id));
   for (const e of book.events) {
     if (e.date < start || e.date > end) continue;
@@ -73,6 +81,10 @@ export function calendarMonth(book: Book, ledger: Ledger, ym: string): CalendarD
     if ((e.type === "expense" || e.type === "split_expense" || e.type === "reimbursable_expense") && cards.has(e.accountId)) {
       const charged = e.type === "split_expense" ? e.totalMinor : e.amountMinor;
       cardSpent.set(e.date, (cardSpent.get(e.date) ?? 0) + charged);
+    }
+    if (servicePayments.has(e.id) && e.type === "repayment_made") {
+      servicePaid.set(e.date, (servicePaid.get(e.date) ?? 0) + e.amountMinor);
+      continue;
     }
     const m = debtMoney(e);
     if (m.out || m.in) {
@@ -95,6 +107,7 @@ export function calendarMonth(book: Book, ledger: Ledger, ym: string): CalendarD
       debtOutMinor: debts.get(date)?.out ?? 0,
       debtInMinor: debts.get(date)?.in ?? 0,
       cardSpentMinor: cardSpent.get(date) ?? 0,
+      servicePaidMinor: servicePaid.get(date) ?? 0,
     });
   }
   return weeks;

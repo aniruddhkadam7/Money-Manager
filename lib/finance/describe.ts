@@ -1,5 +1,6 @@
 import { shield } from "../privacy";
 import { brandFor } from "./brands";
+import { servicePaymentIds } from "./debts";
 import { idOf } from "./engine";
 import { isCardUpi, paymentMethodOf } from "./payment-method";
 import { isAssetAccount, type Account, type Book, type FinancialEvent, type LedgerEntry } from "./types";
@@ -46,6 +47,8 @@ export function makeDescriber(book: Book, categoryName: (id: string) => string):
   const people = new Map(book.people.map((p) => [p.id, p.name]));
   const acct = (id: string) => accounts.get(id)?.name ?? "a deleted account";
   const who = (id: string) => people.get(id) ?? "someone";
+  // Paying for a service taken on credit is paying a bill, not paying someone back.
+  const servicePayments = servicePaymentIds(book.events);
   /**
    * "UPI from Kotak Mahindra Bank", "Card · HDFC Credit Card", "from Cash": how it was paid, when the bank line
    * says, then which account. A card or cash account already says how, so it isn't repeated.
@@ -77,7 +80,7 @@ export function makeDescriber(book: Book, categoryName: (id: string) => string):
       case "repayment_received":
         return `${who(e.personId)} paid you back`;
       case "repayment_made":
-        return `Paid back ${who(e.personId)}`;
+        return servicePayments.has(e.id) ? `Paid ${who(e.personId)}` : `Paid back ${who(e.personId)}`;
       case "loan_taken":
         return `Loan from ${acct(e.fromAccountId)}`;
       case "emi_payment":
@@ -110,6 +113,7 @@ export function makeDescriber(book: Book, categoryName: (id: string) => string):
       case "lend":
       case "repayment_made":
         if (e.type === "lend" && e.predatesRecords) return "From before you started tracking";
+        if (e.type === "repayment_made" && servicePayments.has(e.id)) return `For a service · ${via(e, e.accountId, "from")}`;
         if (e.type === "repayment_made" && e.interestMinor) return `Interest ${formatRupees(e.interestMinor)} · ${via(e, e.accountId, "from")}`;
         return cap(via(e, e.accountId, "from"));
       case "borrow":

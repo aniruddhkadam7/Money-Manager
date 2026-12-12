@@ -42,6 +42,12 @@ export interface FormPreset {
   date?: string;
   /** Pay EMI: which loan (from the loan's Pay EMI button). */
   loanId?: string;
+  /** A transfer's destination (paying a card's bill: the card). */
+  toAccountId?: string;
+  /** The amount to start with, in paise (a card's bill, say). */
+  amountMinor?: number;
+  /** A description to start with. */
+  description?: string;
   /** Borrow / owe: start as money borrowed or as a service on credit, and with the terms box open. */
   borrowFor?: "money" | "service" | "held";
   /** Borrow / owe: open the repayment terms (a short-term loan with a date, instalments, interest). */
@@ -168,6 +174,11 @@ export function EventForm({
   const owedOnLoan = (id: string) => f.state.accounts.find((a) => a.account.id === id)?.balanceMinor ?? 0;
 
   const [values, setValues] = useState<Values>(() => initialValues());
+  // From a bank statement (made by an import, or confirmed by one): the bank's amount, day and account are the
+  // record, so they stay as the statement has them. What it was (expense, paid back...), who and why can change.
+  const fromStatement = !!editing?.sources?.length;
+  const [locked] = useState(() => ({ amount: values.amount, date: values.date, accountId: values.accountId }));
+  const lockedNote = "From your bank statement, so it can't be changed.";
   // Borrowing a service or goods: what it was and its category, and no account (no money came in).
   const serviceDebt = type === "borrow" && values.borrowFor === "service";
   // An expense paid for someone: whose, too (they'll pay you back).
@@ -230,11 +241,11 @@ export function EventForm({
       recent.filter((e) => e.type === type).map(usable).find(Boolean) ?? recent.map(usable).find(Boolean) ?? mainAccounts[0]?.id ?? "";
 
     const base: Values = {
-      amount: "",
-      description: "",
+      amount: preset?.amountMinor ? minorToInputString(preset.amountMinor) : "",
+      description: preset?.description ?? "",
       categoryId: "",
       accountId: habitual,
-      toAccountId: "",
+      toAccountId: preset?.toAccountId ?? "",
       person: preset?.person ?? "",
       holdingName: "",
       holdingId: preset?.holdingId ?? investments[0]?.id ?? "",
@@ -560,14 +571,15 @@ export function EventForm({
         {d.owedMinor > 0 && (
           <>
             <p>
-              You owe {who.name} <strong>{formatRupees(d.owedMinor)}</strong>
+              {/* Editing a payment: the numbers leave it out, so say they're from before it. */}
+              {editing ? "Before this payment you owed" : "You owe"} {who.name} <strong>{formatRupees(d.owedMinor)}</strong>
               {d.dueDate && <span className={cn(d.dueDate < f.today && "text-rose-600")}> · {d.dueDate < f.today ? "was due" : "due"} {formatDisplayDate(d.dueDate)}</span>}
             </p>
             {d.debts.map((x) => {
               const words = termsWords(x.terms, formatRupees, formatDisplayDate);
               return (
                 <p key={x.eventId} className="text-xs text-muted-foreground">
-                  {x.for === "service" ? x.description || "Service" : x.for === "held" ? "Keeping for them" : "Borrowed"} {formatDisplayDate(x.date)}: {formatRupees(x.owedMinor)} left{words && ` · ${words}`}
+                  {x.for === "service" ? x.description || "Service" : x.for === "held" ? "Keeping for them" : "Borrowed"} {formatDisplayDate(x.date)}: {formatRupees(x.owedMinor)} {editing ? "owed before this" : "left"}{words && ` · ${words}`}
                 </p>
               );
             })}
@@ -578,10 +590,23 @@ export function EventForm({
                 {d.interestSoFarMinor > 0 && `interest so far about ${formatRupees(d.interestSoFarMinor)}`}
               </p>
             )}
-            <button type="button" onClick={fill} className="justify-self-start text-xs font-medium text-primary hover:underline">
-              Pay {formatRupees(d.suggestedMinor)}
-              {d.interestSoFarMinor > 0 ? ` (with ${formatRupees(d.interestSoFarMinor)} interest)` : d.nextInstalment ? " (this instalment)" : " (all of it)"}
-            </button>
+            {/* Once an amount is typed, never offer to swap it out: one stray tap turned a ₹20,000 payment into
+                ₹35,000. Say what's left after it instead. */}
+            {amountMinor !== null && amountMinor > 0 ? (
+              (() => {
+                const left = d.owedMinor - (amountMinor - (parseAmountToMinor(values.repayInterest, true) ?? 0));
+                return (
+                  <p className="text-xs font-medium" data-testid="repay-left">
+                    {left > 0 ? `After this you'll still owe ${who.name} ${formatRupees(left)}` : left === 0 ? `This pays ${who.name} off in full` : `That's ${formatRupees(-left)} more than you owe`}
+                  </p>
+                );
+              })()
+            ) : (
+              <button type="button" onClick={fill} className="justify-self-start text-xs font-medium text-primary hover:underline">
+                Pay {formatRupees(d.suggestedMinor)}
+                {d.interestSoFarMinor > 0 ? ` (with ${formatRupees(d.interestSoFarMinor)} interest)` : d.nextInstalment ? " (this instalment)" : " (all of it)"}
+              </button>
+            )}
           </>
         )}
         {withInterest && (
@@ -604,6 +629,9 @@ export function EventForm({
     const has = (k: FieldKey) => fields.includes(k);
 
     if (has("amount") && amountMinor === null) next.amount = "Enter an amount, e.g. 850 or 99.50";
+    // Nothing (a quick-fill, a switch of kind) may move a statement entry off what the bank printed.
+    if (fromStatement && (values.amount !== locked.amount || values.date !== locked.date || values.accountId !== locked.accountId))
+      next.form = "This entry is from your bank statement: its amount, date and account have to stay as the bank shows them.";
     if (type === "borrow") {
       const t = parseDebtTerms(values.debtTerms);
       if ("error" in t) next.form = t.error;
@@ -822,9 +850,11 @@ export function EventForm({
                 className="pl-7 text-base font-medium tabular-nums"
                 value={values.amount}
                 onChange={(e) => set("amount", e.target.value)}
+                readOnly={fromStatement}
                 aria-invalid={!!errors.amount}
               />
             </div>
+            {fromStatement && <p className="text-xs text-muted-foreground" data-testid="amount-locked">{lockedNote}</p>}
             {type === "update_valuation" && values.holdingId && (
               <ValueHint holdingId={values.holdingId} />
             )}
@@ -880,6 +910,14 @@ export function EventForm({
       }
 
       case "account": {
+        // The statement says which account the money moved in.
+        if (fromStatement)
+          return (
+            <fieldset key={key} disabled className="grid gap-1 opacity-80">
+              <AccountField id="account" label={label("account", "Account")} value={values.accountId} onChange={() => {}} accounts={mainAccounts} error={errors.account} />
+              <p className="text-xs text-muted-foreground">{lockedNote}</p>
+            </fieldset>
+          );
         const accountField = (
           <AccountField
             key={key}
@@ -1179,7 +1217,8 @@ export function EventForm({
       case "date":
         return (
           <Field key={key} id="date" label="Date" error={errors.date}>
-            <Input id="date" type="date" value={values.date} onChange={(e) => set("date", e.target.value)} aria-invalid={!!errors.date} />
+            <Input id="date" type="date" value={values.date} onChange={(e) => set("date", e.target.value)} readOnly={fromStatement} aria-invalid={!!errors.date} />
+            {fromStatement && <p className="text-xs text-muted-foreground">{lockedNote}</p>}
           </Field>
         );
     }

@@ -291,6 +291,7 @@ export function CalendarBoard({ initialMonth }: { initialMonth?: string }) {
                       {selectedDay && selectedDay.expensesMinor < 0 && <span className="text-emerald-700"> · {formatExactINR(-selectedDay.expensesMinor)} came back</span>}
                       {selectedDay && selectedDay.debtOutMinor > 0 && <span className="text-indigo-600 dark:text-indigo-300"> · paid back / lent {formatExactINR(selectedDay.debtOutMinor)}</span>}
                       {selectedDay && selectedDay.debtInMinor > 0 && <span className="text-indigo-600 dark:text-indigo-300"> · borrowed / got back {formatExactINR(selectedDay.debtInMinor)}</span>}
+                      {selectedDay && selectedDay.servicePaidMinor > 0 && <span className="text-indigo-600 dark:text-indigo-300"> · paid for services {formatExactINR(selectedDay.servicePaidMinor)}</span>}
                     </>
                   )}
                 </p>
@@ -426,6 +427,7 @@ function DayCell({
     day.expensesMinor < 0 && `${formatExactINR(-day.expensesMinor)} came back`,
     day.debtOutMinor > 0 && `paid back or lent ${formatExactINR(day.debtOutMinor)}`,
     day.debtInMinor > 0 && `borrowed or got back ${formatExactINR(day.debtInMinor)}`,
+    day.servicePaidMinor > 0 && `paid for services ${formatExactINR(day.servicePaidMinor)}`,
     day.entryCount > 0 && `${day.entryCount} ${day.entryCount === 1 ? "entry" : "entries"}`,
     bills.length > 0 && `due: ${bills.map((b) => b.title).join(", ")}`,
     dues.length > 0 && (owedOnCards > 0 && past ? `card bill overdue, ${formatExactINR(owedOnCards)} unpaid` : owedOnCards > 0 ? "card bill due" : "card bill paid"),
@@ -483,7 +485,9 @@ function DayCell({
         {/* Debts: paid back or lent (out), borrowed or got back (in). Not spending or income, so in their own colour. */}
         {day.debtOutMinor > 0 && <span className="truncate text-indigo-600 dark:text-indigo-300">⇄−{formatCompactINR(day.debtOutMinor)}</span>}
         {day.debtInMinor > 0 && <span className="truncate text-indigo-600 dark:text-indigo-300">⇄+{formatCompactINR(day.debtInMinor)}</span>}
-        {day.entryCount > 0 && day.incomeMinor <= 0 && day.expensesMinor === 0 && day.debtOutMinor === 0 && day.debtInMinor === 0 && (
+        {/* Paying for a service taken on credit: a bill settled, not a loan paid back (its spending was counted earlier). */}
+        {day.servicePaidMinor > 0 && <span className="truncate text-indigo-600 dark:text-indigo-300">⇄−{formatCompactINR(day.servicePaidMinor)}</span>}
+        {day.entryCount > 0 && day.incomeMinor <= 0 && day.expensesMinor === 0 && day.debtOutMinor === 0 && day.debtInMinor === 0 && day.servicePaidMinor === 0 && (
           // Only transfers, loans or investments that day: counted as neither, but still worth a look.
           <span className="ml-auto size-1.5 rounded-full bg-muted-foreground/50" aria-hidden />
         )}

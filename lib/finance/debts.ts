@@ -101,6 +101,43 @@ export function personDebts(events: FinancialEvent[], personId: string, today: s
   };
 }
 
+/**
+ * Payments to someone that only settle services or goods taken on credit (a shop, a repair, a freelancer), not
+ * money borrowed: paying a bill, not paying a loan back. Matched oldest first, as `personDebts` does; a payment
+ * counts only when every rupee of it went to services.
+ */
+export function servicePaymentIds(events: FinancialEvent[]): Set<string> {
+  const ids = new Set<string>();
+  // On one day the debt comes before paying it.
+  const sorted = events
+    .filter((e) => e.type === "borrow" || e.type === "repayment_made")
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.type === "borrow" ? 0 : 1) - (b.type === "borrow" ? 0 : 1));
+  const open = new Map<string, { service: boolean; owedMinor: number }[]>();
+  for (const e of sorted) {
+    if (e.type === "borrow") {
+      const list = open.get(e.personId) ?? [];
+      list.push({ service: e.for === "service", owedMinor: e.amountMinor });
+      open.set(e.personId, list);
+    } else if (e.type === "repayment_made") {
+      let left = e.amountMinor - (e.interestMinor ?? 0);
+      let onlyService = true;
+      let touched = false;
+      for (const d of open.get(e.personId) ?? []) {
+        if (left <= 0) break;
+        if (d.owedMinor <= 0) continue;
+        const take = Math.min(left, d.owedMinor);
+        d.owedMinor -= take;
+        left -= take;
+        touched = true;
+        if (!d.service) onlyService = false;
+      }
+      // Anything left over had no debt to settle: an older loan, so not a bill.
+      if (touched && onlyService && left <= 0) ids.add(e.id);
+    }
+  }
+  return ids;
+}
+
 /** A debt's terms in a few words: "2% a month · ₹5,000 monthly from 1 Dec · by 31 Mar". */
 export function termsWords(t: DebtTerms | undefined, money: (minor: number) => string, day: (iso: string) => string): string {
   if (!t) return "";
